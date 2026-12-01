@@ -1956,7 +1956,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.70"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.71"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2699,7 +2699,13 @@ document.addEventListener("submit",async e=>{
     if(d.id)c.id=d.id;
     $("#sheet").hidden=true;S.confirm=null;
     try{const s=await API.saveCliente(c);S.clientes[s.id]=normCliente(Object.assign({},c,s));
-      if(c.grupo&&mail)for(const o of Object.values(S.clientes).filter(o=>o.id!==s.id&&(o.email_cliente||"").toLowerCase()===mail&&o.grupo!==c.grupo)){const n=clone(o);n.grupo=c.grupo;try{const s2=await API.saveCliente(n);S.clientes[o.id]=normCliente(Object.assign({},n,s2||{}))}catch(e){}}if(!prev){S.vista="tablero";scrollTo(0,0)}toast(prev?"Empresa actualizada":"✓ Empresa registrada")}catch(er){toast(errTxt(er),5000)}
+      if(c.grupo&&mail)for(const o of Object.values(S.clientes).filter(o=>o.id!==s.id&&(o.email_cliente||"").toLowerCase()===mail&&o.grupo!==c.grupo)){const n=clone(o);n.grupo=c.grupo;try{const s2=await API.saveCliente(n);S.clientes[o.id]=normCliente(Object.assign({},n,s2||{}))}catch(e){}}if(!prev){
+        /* Empresa nueva: abre la captura del mes en curso (igual que sus empresas hermanas) para que el cliente pueda capturar de inmediato */
+        try{const her=Object.values(S.clientes).find(o=>o.id!==s.id&&(o.email_cliente||"").toLowerCase()===mail&&S.periodos[pkey(o.id,S.m)]);
+          const est=her?periodo(her.id,S.m).estado:"abierto";
+          if(est==="abierto"){const p=Object.assign(clone(periodo(s.id,S.m)),{estado:"abierto"});const sp=await API.setPeriodo(p);S.periodos[pkey(s.id,S.m)]=sp||p}}catch(e){}
+        S.vista="tablero";scrollTo(0,0)}
+      toast(prev?"Empresa actualizada":"✓ Empresa registrada")}catch(er){toast(errTxt(er),5000)}
     render();return;
   }
   if(fid==="fPerfil"){
