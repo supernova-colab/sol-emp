@@ -674,6 +674,20 @@ table.mv tfoot tr.big td{color:var(--ink);font-weight:800;font-family:var(--font
 .grp-ed .ic{width:15px;height:15px}
 .grp-ed:hover{background:var(--accent-soft)}
 .grp-ed.big{width:auto;height:auto;padding:9px 14px;align-self:flex-start;margin-bottom:4px}
+details.ucard>summary{list-style:none;cursor:pointer;align-items:center}
+details.ucard>summary::-webkit-details-marker{display:none}
+.u-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.u-n{display:inline-flex;align-items:center;gap:5px;font-size:.78rem;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:3px 10px}
+.u-n .ic{width:13px;height:13px}
+.u-warn{font-size:.78rem;font-weight:700;color:#C62828;background:#FDE3E1;border-radius:999px;padding:3px 10px}
+.u-chev{margin-left:auto;flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:var(--surface-2,#F3F5F9);color:var(--muted);transition:transform .2s}
+.u-chev .ic{width:16px;height:16px;transform:rotate(90deg)}
+details.ucard[open] .u-chev{transform:rotate(180deg)}
+.u-body{display:flex;flex-direction:column;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.u-emps{display:flex;flex-direction:column;gap:8px}
+.u-e{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.u-e span{display:flex;flex-direction:column;min-width:0}.u-e b{font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.u-e small{color:var(--muted);font-size:.75rem}
+.u-nota{font-size:.85rem;background:#FFF4E5;border-left:3px solid #E88A2E;border-radius:10px;padding:10px 12px;color:#7A3F0C}
 .pwbox{position:relative}
 .pwbox input{padding-right:52px!important}
 .pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:10px;cursor:pointer}
@@ -1587,6 +1601,7 @@ function tarjetaEmpresa(c,i){const ok=actualizado(c,S.m),on=activo(c);return`<di
       <div class="ccard-foot"><button class="sw" role="switch" aria-checked="${on}" data-act="toggleActivo" data-id="${esc(c.id)}" aria-label="Situación de ${esc(c.nombre)}"><i></i><span>${on?"Activo":"Inactivo"}</span></button>
         <button class="btn sm primary" data-act="abrir" data-id="${esc(c.id)}">Accesar</button></div></div>`}
 document.addEventListener("toggle",e=>{const d=e.target;if(d.classList&&d.classList.contains("grupo")){S.abiertos=S.abiertos||{};S.abiertos[d.dataset.k]=d.open}},true);
+document.addEventListener("toggle",e=>{const d=e.target;if(d.classList&&d.classList.contains("ucard")){S.uOpen=S.uOpen||{};S.uOpen[d.dataset.mail]=d.open}},true);
 function listaGrupos(cs){
   const g=new Map();cs.forEach(c=>{const k=(c.email_cliente||"").toLowerCase()||"_"+c.id;if(!g.has(k))g.set(k,[]);g.get(k).push(c)});
   let n=0;S.abiertos=S.abiertos||{};
@@ -1901,7 +1916,8 @@ function viewUsuarios(){
   C.accesos.forEach(a=>Object.assign(get(a.email),{acc:a}));
   C.admins.forEach(a=>Object.assign(get(a.email),{admin:true}));
   C.perfiles.forEach(f=>{const x=M.get((f.email||"").toLowerCase());if(x)x.pf=f});
-  Object.values(S.clientes).forEach(c=>{const x=get(c.email_cliente);if(x){x.emps=(x.emps||[]);x.emps.push(c.nombre);x.tit=x.tit||c.titular}});
+  Object.values(S.clientes).forEach(c=>{const x=get(c.email_cliente);if(x){x.emps=(x.emps||[]);x.emps.push(c);x.tit=x.tit||c.titular;x.grupo=x.grupo||c.grupo}});
+  const parecido=e=>{const[u,d]=e.split("@");return[...M.keys()].some(o=>o!==e&&M.get(o).emps&&(o.split("@")[0]===u||o.split("@")[1]===d&&o.split("@")[0].slice(0,5)===u.slice(0,5)))};
   const est=x=>x.admin?["admin","Administrador","ok"]:x.acc&&x.acc.activo&&x.acc.rol==="cliente"?["cliente","Cliente activo","ok"]:x.acc&&!x.acc.activo?["ninguno","Sin acceso","lock"]:x.cuenta?["espera","Esperando activación","pend"]:["nada","Aún no crea su cuenta","neutral"];
   const orden={espera:0,nada:1,cliente:2,admin:3,ninguno:4};
   const lista=[...M.values()].sort((a,b)=>orden[est(a)[0]]-orden[est(b)[0]]||a.email.localeCompare(b.email));
@@ -1911,14 +1927,20 @@ function viewUsuarios(){
   ${S.cuentasErr?`<div class="banner warn"><div class="stack" style="gap:2px"><strong>Falta un paso en Supabase</strong><span class="small">Para ver las cuentas hay que correr el SQL nuevo (24 nov). Mientras, puedes activar correos con el formulario. Detalle: ${esc(S.cuentasErr)}</span></div></div>`:""}
 
   ${(()=>{const card=x=>{const[k,l,cl]=est(x),yo=x.email===S.auth.email,nom=(x.pf&&x.pf.nombre)||x.tit||"";
-    return`<div class="ucard"><div class="u-top">${avatar(x.pf,x.email,48,nom)}<div class="u-txt"><b>${esc(nom||x.email.split("@")[0])}${yo?" <small>(tú)</small>":""}</b><span>${esc(x.email)}</span>
-      ${x.emps?`<span class="u-emp">${esc(x.emps.join(" · "))}</span>`:""}<span class="pill ${cl} sm" style="align-self:flex-start;margin-top:6px">${l}</span></div></div>
-      <div class="u-meta">${x.cuenta?`Cuenta creada ${fecha(x.creada)}${x.conf===false?" · correo sin confirmar":""}${x.ultimo?" · último ingreso "+fecha(x.ultimo):""}`:"Todavía no crea su cuenta en la app"}</div>
+    const abierto=S.uOpen&&S.uOpen[x.email]||k==="espera",nE=(x.emps||[]).length,sinEmp=!nE&&k!=="admin";
+    const titulo=x.grupo&&nE>1?x.grupo:(nom||x.email.split("@")[0]);
+    return`<details class="ucard"${abierto?" open":""} data-mail="${esc(x.email)}"><summary class="u-top">${avatar(x.pf,x.email,48,titulo)}<div class="u-txt"><b>${esc(titulo)}${yo?" <small>(tú)</small>":""}</b><span>${esc(x.email)}</span>
+      <span class="u-chips"><span class="pill ${cl} sm">${l}</span>${nE?`<span class="u-n">${ic("building")} ${nE} empresa${nE===1?"":"s"}</span>`:""}${sinEmp?`<span class="u-warn">${parecido(x.email)?"¿Correo con error?":"Sin empresas con este correo"}</span>`:""}</span></div>
+      <span class="u-chev">${ic("arrow")}</span></summary>
+      <div class="u-body">
+      ${nE?`<div class="u-emps">${x.emps.map(c=>`<div class="u-e">${regIcon(c)}<span><b>${esc(c.nombre)}</b><small>${esc(abrev(c,regDe(c)))}</small></span></div>`).join("")}</div>`:""}
+      ${sinEmp?`<div class="u-nota">Ninguna empresa está registrada con <b>${esc(x.email)}</b>.${parecido(x.email)?" Parece un correo escrito con error (hay otro muy parecido). Si es así, elimina esta cuenta.":" Regístrale su empresa con este correo o revisa que esté bien escrito."}</div>`:""}
+      <div class="u-meta">${x.cuenta?`Cuenta creada ${fecha(x.creada)}${x.conf===false?" · correo sin confirmar":""}${x.ultimo?" · último ingreso "+fecha(x.ultimo):" · nunca ha entrado"}`:"Todavía no crea su cuenta en la app"}</div>
       ${k==="admin"?`<div class="u-adm">${ic("lock")}<span>Tiene acceso completo a todos los clientes.</span></div>`
         :`<div class="u-acc two">${[["cliente","Cliente"],["ninguno","Sin acceso"]].map(([r,t])=>`<button class="uopt" data-act="acceso" data-e="${esc(x.email)}" data-r="${r}" aria-pressed="${k===r}"${k===r?" disabled":""}>${t}</button>`).join("")}</div>`}
       <div class="u-links"><button class="u-edit" data-act="editarPersona" data-e="${esc(x.email)}">${ic("pen")} Editar nombre</button>
       ${yo?"":k==="admin"?`<button class="u-edit muted" data-act="quitarAdmin" data-e="${esc(x.email)}">${ic("lock")} Quitar administrador</button>`:`<button class="u-edit muted" data-act="hacerAdmin" data-e="${esc(x.email)}">${ic("lock")} Hacer administrador</button>`}
-      ${!yo&&(x.cuenta||x.acc||x.admin)?`<button class="u-del" data-act="eliminarCuenta" data-e="${esc(x.email)}">${ic("trash")} Eliminar cuenta</button>`:""}</div></div>`};
+      ${!yo&&(x.cuenta||x.acc||x.admin)?`<button class="u-del" data-act="eliminarCuenta" data-e="${esc(x.email)}">${ic("trash")} Eliminar cuenta</button>`:""}</div></div></details>`};
     const cli=lista.filter(x=>est(x)[0]!=="admin"),adm=lista.filter(x=>est(x)[0]==="admin"),tab=S.uTab||"cli";
     return`<div class="utabs" role="tablist"><button role="tab" data-act="uTab" data-t="cli" aria-selected="${tab==="cli"}">${ic("users")} Clientes <span>${cli.length}</span></button><button role="tab" data-act="uTab" data-t="adm" aria-selected="${tab==="adm"}">${ic("lock")} Administradores <span>${adm.length}</span></button></div>
     ${tab==="cli"?`${esp?`<div class="banner warn"><div class="stack" style="gap:2px"><strong>${esp} cuenta${esp===1?"":"s"} esperando activación</strong><span class="small">Revisa que sean tus clientes y actívalas con el botón “Cliente”.</span></div></div>`:""}
@@ -1963,7 +1985,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.73"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.74"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
