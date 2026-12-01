@@ -669,6 +669,11 @@ table.mv tfoot tr.big td{color:var(--ink);font-weight:800;font-family:var(--font
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .aviso-pend{background:linear-gradient(135deg,#3A2A18,#2E2214);border-color:#6B4A25;color:#F6D2A8}}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-3px;margin-right:6px}
 @keyframes spin{to{transform:rotate(360deg)}}
+.grp-lbl{display:flex;align-items:center;gap:8px}
+.grp-ed{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--surface);color:var(--accent);border-radius:10px;width:30px;height:30px;cursor:pointer;font:inherit;font-size:.85rem;font-weight:600}
+.grp-ed .ic{width:15px;height:15px}
+.grp-ed:hover{background:var(--accent-soft)}
+.grp-ed.big{width:auto;height:auto;padding:9px 14px;align-self:flex-start;margin-bottom:4px}
 .pwbox{position:relative}
 .pwbox input{padding-right:52px!important}
 .pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:10px;cursor:pointer}
@@ -961,6 +966,7 @@ const Local={
   async cuentas(){const d=this.load_();return{usuarios:[],accesos:Object.values(d.accesos||{}),admins:d.admins.map(e=>({email:e})),perfiles:Object.values(d.perfiles||{})}},
   async ponerAcceso(email,rol){const d=this.load_();d.accesos=d.accesos||{};d.accesos[email]={email,rol:rol==="admin"?"admin":"cliente",activo:rol!=="ninguno"};
     d.admins=d.admins.filter(x=>x!==email);if(rol==="admin")d.admins.push(email);this.save_()},
+  async renombrarGrupo(email,nombre){},
   async eliminarCuenta(email){const d=this.load_();if(d.accesos)delete d.accesos[email];if(d.perfiles)delete d.perfiles[email];d.admins=d.admins.filter(x=>x!==email);this.save_()},
   async load(auth){
     const d=this.load_();let cl=Object.values(d.clientes);
@@ -1019,6 +1025,7 @@ const Remote={
   async cuentas(){const sb=await getSb();const[u,a,ad,pf]=await Promise.all([sb.rpc("lista_cuentas"),sb.from("accesos").select("*"),sb.from("admins").select("*"),sb.from("perfiles").select("email,nombre,foto")]);
     if(u.error)throw u.error;return{usuarios:u.data||[],accesos:a.data||[],admins:ad.data||[],perfiles:pf.data||[]}},
   async ponerAcceso(email,rol){const{error}=await (await getSb()).rpc("poner_acceso",{e:email,r:rol});if(error)throw error},
+  async renombrarGrupo(email,nombre){const{error}=await (await getSb()).rpc("renombrar_grupo",{p_email:email,p_nombre:nombre});if(error)throw error},
   async eliminarCuenta(email){const{error}=await (await getSb()).rpc("eliminar_cuenta",{e:email});if(error)throw error},
   async signIn(email,pw){const{error}=await (await getSb()).auth.signInWithPassword({email,password:pw});if(error)throw error;return this.session()},
   async signUp(email,pw){const{data,error}=await (await getSb()).auth.signUp({email,password:pw,options:{emailRedirectTo:location.href.split("#")[0]}});if(error)throw error;
@@ -1592,7 +1599,7 @@ function listaGrupos(cs){
       <span class="g-txt"><b>${esc(nom)}</b><span>${arr.length} empresas${gr&&tit?" · "+esc(tit):""}${nom!==k?" · "+esc(k):""}</span>
         <span class="g-row"><span class="pill ${pend?"rojo":"ok"} sm">${pend?pend+" pendiente"+(pend===1?"":"s"):"Todas actualizadas"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(tot)}</b></span></span></span>
       <span class="g-chev">${ic("arrow")}</span></summary>
-      <div class="g-body">${arr.map(c=>tarjetaEmpresa(c,0)).join("")}</div></details>`}).join("")}</div>`;
+      <div class="g-body"><button class="grp-ed big" data-act="renGrupo" data-mail="${esc(k)}">${ic("pen")} Cambiar el nombre del grupo</button>${arr.map(c=>tarjetaEmpresa(c,0)).join("")}</div></details>`}).join("")}</div>`;
 }
 function viewTablero(){
   const cs=clientesOrden(),nombreAdm=S.auth&&S.auth.nombre||"";
@@ -1860,17 +1867,17 @@ function viewPanelCliente(){
   if(!["ing","gas","historial"].includes(S.tabC))S.tabC="ing";
   return`${prev?`<div class="banner warn"><div class="stack" style="gap:4px"><strong>Así lo ve el cliente</strong><span class="small">Solo para ver: desde aquí no se puede capturar.</span></div><button class="btn sm" data-act="salirVista">Salir de la vista</button></div>`:quien()}
   <div class="cli-top"><div class="cli-top-l">
-  ${(()=>{const nm=(S.auth.perfil&&S.auth.perfil.nombre)||c.titular||"";return`<div class="sec-t"><span class="eyebrow">Mi panel</span><h2 style="font-size:1.6rem">${saludo()}${nm?", "+esc(nm.split(" ")[0]):""}</h2><span class="small muted">${new Date().toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,x=>x.toUpperCase())}</span></div>`})()}
-  ${cs.length>1?`<div class="stack" style="gap:8px"><span class="eyebrow">${esc(cs.map(x=>x.grupo).find(Boolean)||"Mis empresas")} · ${cs.length} empresas</span><div class="emps-x">${cs.map(x=>`<button class="emp-chip" data-act="miCliente" data-id="${esc(x.id)}" aria-pressed="${x.id===c.id}">${regIcon(x)}<span><b>${esc(x.nombre)}</b><small>${(x.regimenes||[]).map(rr=>abrev(x,rr)).join(" · ")}</small></span></button>`).join("")}</div></div>`:""}
+  ${(()=>{const nm=(S.auth.perfil&&S.auth.perfil.nombre)||c.titular||"";return`<div class="sec-t"><span class="eyebrow">Mi panel</span><h2 style="font-size:1.6rem">${saludo()}${nm?", "+esc(/^grupo\s/i.test(nm)?nm:nm.split(" ")[0]):""}</h2><span class="small muted">${new Date().toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,x=>x.toUpperCase())}</span></div>`})()}
+  ${cs.length>1?`<div class="stack" style="gap:8px"><span class="grp-lbl"><span class="eyebrow">${esc(cs.map(x=>x.grupo).find(Boolean)||"Mis empresas")} · ${cs.length} empresas</span>${prev?"":`<button class="grp-ed" data-act="renGrupo" data-mail="${esc(c.email_cliente||"")}" aria-label="Cambiar el nombre del grupo" title="Cambiar el nombre del grupo">${ic("pen")}</button>`}</span><div class="emps-x">${cs.map(x=>`<button class="emp-chip" data-act="miCliente" data-id="${esc(x.id)}" aria-pressed="${x.id===c.id}">${regIcon(x)}<span><b>${esc(x.nombre)}</b><small>${(x.regimenes||[]).map(rr=>abrev(x,rr)).join(" · ")}</small></span></button>`).join("")}</div></div>`:""}
   </div><div class="mes-big"><span>Mes que estás trabajando</span><b>${MESES[S.m-1]} ${YEAR}</b><small>${esc(c.nombre)}</small></div></div>
   <div class="emp-lay"><aside class="emp-side">
   <div class="card emp-head"><div class="eh-top">${regIcon(c)}<div class="eh-t"><h2>${esc(c.nombre)}</h2><span>${(c.regimenes||[]).map(x=>REGS[x].n).join(", ")}${(c.regimenes||[]).includes("601")?" · "+esc(c.actividad||"Empresarial"):""}</span></div></div>
     ${f.aut?'<span class="chip warn" style="align-self:flex-start">Autotransporte: se retiene 4 % de IVA</span>':""}
     <div class="stack" style="gap:6px">${precierreTag(c,S.m)}${LEYENDA_ACT}</div></div>
+  <section class="card hero">${resumenHero(c,r,p)}</section>
   <div class="mes-row">${barraMes(true)}${prev?"":`<button class="btn icon-r" data-act="recargar" aria-label="Actualizar datos" title="Actualizar datos">↻</button>`}</div>
   <div class="estado-card ${msg[0]}"><span class="ec-ic">${ic(msg[0]==="warn"?"pen":msg[0]==="ok"?"check":"lock")}</span><div class="stack" style="gap:3px;flex:1;min-width:0"><strong>${msg[1]}</strong><span class="small">${msg[2]}</span>${p.estado==="abierto"&&!fin?cuentaRegresiva(S.m):""}
     <span class="ec-nota">Una vez concluido el mes, ya no se podrá actualizar ni agregar nada.</span></div></div>
-  <section class="card hero">${resumenHero(c,r,p)}</section>
   ${limiteCard(c,S.m)}
   </aside><div class="emp-main">
   ${!prev&&puedeCapturar(c.id,S.m)?`<div class="quick"><button class="qk ing" data-act="nuevoMov" data-t="ingreso"><span class="qk-ic">+</span><span><b>Agregar ingreso</b><small>Una factura que emitiste</small></span></button><button class="qk gas" data-act="nuevoMov" data-t="gasto"><span class="qk-ic">+</span><span><b>Agregar gasto</b><small>Una factura que pagaste</small></span></button></div>`:""}
@@ -1956,7 +1963,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.71"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.72"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2460,6 +2467,13 @@ const act={
     try{await API.ponerAcceso(d.e,"cliente");toast("Ya no es administrador",3000);await cargarCuentas()}catch(e){toast(errTxt(e),5000)}},
   cerrarSheet(){closeSheet()},
   uTab(d){S.uTab=d.t;render()},
+  renGrupo(d){const mail=(d.mail||"").toLowerCase();const cs=Object.values(S.clientes).filter(o=>(o.email_cliente||"").toLowerCase()===mail);
+    const act0=cs.map(x=>x.grupo).find(Boolean)||"";
+    openSheet("Nombre del grupo",`<form id="fGrupo" class="stack"><input type="hidden" name="mail" value="${esc(mail)}">
+      <p class="small muted">Es el nombre con el que se agrupan ${cs.length>1?"las "+cs.length+" empresas":"las empresas"} de este cliente.</p>
+      <label class="field"><span>Nombre del grupo</span><input name="grupo" maxlength="80" value="${esc(act0)}" placeholder="Ej. Grupo Castizo" required></label>
+      <button class="btn primary full big" type="submit">Guardar nombre</button></form>`);
+    setTimeout(()=>{const i=$("#fGrupo [name=grupo]");if(i){i.focus();i.select()}},80)},
   campana(){S.uTab="cli";_pendT=0;this.usuarios()},
   async eliminarCuenta(d){
     const x=d.e,emps=Object.values(S.clientes).filter(c=>(c.email_cliente||"").toLowerCase()===x).map(c=>c.nombre);
@@ -2707,6 +2721,12 @@ document.addEventListener("submit",async e=>{
         S.vista="tablero";scrollTo(0,0)}
       toast(prev?"Empresa actualizada":"✓ Empresa registrada")}catch(er){toast(errTxt(er),5000)}
     render();return;
+  }
+  if(fid==="fGrupo"){
+    const mail=(d.mail||"").trim().toLowerCase(),nom=(d.grupo||"").trim();if(!nom){toast("Escribe un nombre");return}
+    try{await API.renombrarGrupo(mail,nom);for(const o of Object.values(S.clientes))if((o.email_cliente||"").toLowerCase()===mail)o.grupo=nom;closeSheet();toast("✓ Nombre del grupo actualizado",2500);render()}
+    catch(er){toast(errTxt(er),5000)}
+    return;
   }
   if(fid==="fPerfil"){
     const row={email:S.auth.email,nombre:(d.nombre||"").trim()||null,foto:S.fotoNueva===undefined?((S.auth.perfil&&S.auth.perfil.foto)||null):S.fotoNueva,actualizado:new Date().toISOString()};
