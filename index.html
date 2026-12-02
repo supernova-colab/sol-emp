@@ -688,6 +688,14 @@ details.ucard[open] .u-chev{transform:rotate(180deg)}
 .u-e{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .u-e span{display:flex;flex-direction:column;min-width:0}.u-e b{font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.u-e small{color:var(--muted);font-size:.75rem}
 .u-nota{font-size:.85rem;background:#FFF4E5;border-left:3px solid #E88A2E;border-radius:10px;padding:10px 12px;color:#7A3F0C}
+.act-tools{gap:12px}
+.at-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.at{display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);cursor:pointer;font:inherit;color:inherit}
+.at:hover{border-color:var(--accent);background:var(--accent-soft)}
+.at:disabled{opacity:.5;cursor:not-allowed}
+.at-i{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
+.at-i .ic{width:18px;height:18px}.at-i.up .ic{transform:rotate(180deg)}
+.at span:last-child{display:flex;flex-direction:column;gap:2px}.at small{color:var(--muted);font-size:.78rem;line-height:1.3}
 .pwbox{position:relative}
 .pwbox input{padding-right:52px!important}
 .pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:10px;cursor:pointer}
@@ -1491,6 +1499,59 @@ function viewContacto(){
 
 
 
+
+/* ================= Leer Excel (.xlsx) o CSV desde el navegador ================= */
+async function leerHoja(file){
+  const buf=new Uint8Array(await file.arrayBuffer());
+  if(/\.csv$/i.test(file.name)||buf[0]!==0x50){const t=new TextDecoder().decode(buf);const sep=t.split("\n")[0].includes(";")?";":",";
+    return t.split(/\r?\n/).map(l=>{const o=[];let cur="",q=false;for(let i=0;i<l.length;i++){const ch=l[i];if(q){if(ch==='"'&&l[i+1]==='"'){cur+='"';i++}else if(ch==='"')q=false;else cur+=ch}else if(ch==='"')q=true;else if(ch===sep){o.push(cur);cur=""}else cur+=ch}o.push(cur);return o})}
+  const dv=new DataView(buf.buffer);let e=buf.length-22;while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;if(e<0)throw new Error("El archivo no es un Excel válido");
+  let p=dv.getUint32(e+16,true);const n=dv.getUint16(e+10,true),files={};const dec=new TextDecoder();
+  for(let i=0;i<n;i++){const met=dv.getUint16(p+10,true),cs=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true);
+    files[dec.decode(buf.subarray(p+46,p+46+nl))]={met,cs,lo};p+=46+nl+xl+cl}
+  const leer=async name=>{const f=files[name];if(!f)return null;const ln=dv.getUint16(f.lo+26,true),lx=dv.getUint16(f.lo+28,true),d=buf.subarray(f.lo+30+ln+lx,f.lo+30+ln+lx+f.cs);
+    if(f.met===0)return dec.decode(d);const st=new Blob([d]).stream().pipeThrough(new DecompressionStream("deflate-raw"));return await new Response(st).text()};
+  const P=t=>new DOMParser().parseFromString(t,"application/xml");
+  const ssT=await leer("xl/sharedStrings.xml"),ss=ssT?[...P(ssT).getElementsByTagName("si")].map(si=>[...si.getElementsByTagName("t")].map(t=>t.textContent).join("")):[];
+  const name=Object.keys(files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort((a,b)=>parseInt(a.match(/\d+/))-parseInt(b.match(/\d+/)))[0];
+  const doc=P(await leer(name)),rows=[];
+  for(const c of doc.getElementsByTagName("c")){const ref=c.getAttribute("r")||"",m=ref.match(/^([A-Z]+)(\d+)$/);if(!m)continue;
+    const col=[...m[1]].reduce((a,ch)=>a*26+ch.charCodeAt(0)-64,0)-1,row=+m[2]-1,t=c.getAttribute("t"),v=c.getElementsByTagName("v")[0];
+    let val=t==="s"?ss[+(v&&v.textContent)]:t==="inlineStr"?[...c.getElementsByTagName("t")].map(x=>x.textContent).join(""):v?v.textContent:"";
+    if(t!=="s"&&t!=="inlineStr"&&t!=="str"&&val!==""&&!isNaN(+val))val=+val;
+    (rows[row]=rows[row]||[])[col]=val}
+  return Array.from(rows,r=>r||[]);
+}
+function pedirArchivo(cb){const i=document.createElement("input");i.type="file";i.accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv";i.onchange=()=>{if(i.files[0])cb(i.files[0])};i.click()}
+const numX=v=>typeof v==="number"?v:v==null||String(v).trim()===""||/^[—–-]$/.test(String(v).trim())?null:(x=>isNaN(x)?null:x)(+String(v).replace(/[$,\s]/g,""));
+
+/* ================= Arrastre de acumulados: lo del mes anterior pasa al mes actual ================= */
+function arrastre(c,reg,m){
+  if(m<=1)return null;const pm=m-1,A=k=>aj(c.id,pm,reg,k),o={};
+  if(reg==="601"){
+    o.ing_ant=A("ing_ant")+suma(c.id,reg,pm,pm,"elab").base+A("otros_ing");
+    o.pagos_ant=A("pagos_ant")+calcISR(c,reg,pm).pago;
+    o.isr_ret_ant=A("isr_ret_ant")+suma(c.id,reg,pm,pm,"cobr").isrRet;
+    o.ptu=A("ptu");o.perdidas=A("perdidas");
+  }else if(reg==="626"||reg==="612"){
+    o.ing_ant=A("ing_ant")+suma(c.id,reg,pm,pm,"cobr").base+A("otros_ing");
+    o.gas_ant=A("gas_ant")+suma(c.id,reg,pm,pm,"gded").base+A("otras_ded")+A("depreciacion");
+    o.pagos_ant=A("pagos_ant")+calcISR(c,reg,pm).pago;
+    o.isr_ret_ant=A("isr_ret_ant")+suma(c.id,reg,pm,pm,"cobr").isrRet;
+    o.depreciacion=A("depreciacion");o.ptu=A("ptu");o.perdidas=A("perdidas");
+  }else if(reg==="606"){o.depreciacion=A("depreciacion");o.ptu=A("ptu");o.perdidas=A("perdidas")}
+  for(const k in o)o[k]=Math.round(o[k]*100)/100;
+  return o;
+}
+async function aplicarArrastre(c,m,soloVacios){
+  if(m<=1)return 0;const p=clone(periodo(c.id,m));if(p.estado==="declarado")return 0;
+  p.ajustes=p.ajustes||{};let n=0;
+  for(const reg of c.regimenes||[]){const o=arrastre(c,reg,m);if(!o)continue;p.ajustes[reg]=p.ajustes[reg]||{};
+    for(const k in o){if(soloVacios&&num(p.ajustes[reg][k]))continue;if(!o[k]&&!num(p.ajustes[reg][k]))continue;p.ajustes[reg][k]=o[k];n++}}
+  const fav=calcIVA(c,m-1).favor;if(fav>0&&!(soloVacios&&num(p.ajustes.iva_favor_ant))){p.ajustes.iva_favor_ant=Math.round(fav*100)/100;n++}
+  if(!n)return 0;p.ajustes._mod=hoyISO();p.ajustes._act=true;
+  const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,m)]=s2||p;return n;
+}
 /* ================= Actualización de precierres (los 13 conceptos) ================= */
 const TODOS=["601","626","612","606","626F"];
 const COLS_ACT=[
@@ -1532,6 +1593,12 @@ function viewActualizar(){
     <p>Captura aquí lo que viene de meses anteriores o de la declaración anual. Lo que escribes se guarda solo. Las casillas grises no aplican para ese régimen. Al capturar, la empresa queda como <b>Actualizado</b>; también puedes marcarlo en la última columna.</p></div>
   <p class="note info"><b>LOS PRECIERRES SE ACTUALIZAN UNA VEZ DECLARADO EL MES ANTERIOR.</b></p>
   ${barraMes(true)}
+  ${filas.length?`<section class="card stack act-tools"><h3 style="margin:0;font-size:1.05rem">Cargar más rápido</h3>
+    <div class="at-g">
+      <button class="at" data-act="arrastrarTodo"${S.m<=1?" disabled":""}><span class="at-i">${ic("arrow")}</span><span><b>Traer acumulados de ${S.m>1?MESES[S.m-2].toLowerCase():"mes anterior"}</b><small>Suma lo de ${S.m>1?MESES[S.m-2].toLowerCase():"el mes anterior"} a los acumulados de ${MESES[S.m-1].toLowerCase()} en todas las empresas</small></span></button>
+      <button class="at" data-act="plantillaAct"><span class="at-i">${ic("down")}</span><span><b>Descargar plantilla de Excel</b><small>Con todas las empresas y lo que ya está capturado</small></span></button>
+      <button class="at" data-act="subirAct"><span class="at-i up">${ic("down")}</span><span><b>Subir Excel lleno</b><small>Carga todas las empresas de una vez</small></span></button>
+    </div></section>`:""}
   ${hayPF?`<section class="card row between" style="gap:14px;flex-wrap:wrap"><div class="stack" style="gap:2px"><b>Mes para los pagos provisionales de ISR de las personas físicas</b><span class="small muted">Número de meses que se usan en la tarifa (normalmente el mismo mes).</span></div>
     <select id="mesesPF" data-change="mesesPF" aria-label="Meses de la tarifa">${MESES.map((n,i)=>`<option value="${i+1}"${i+1===mesesPF?" selected":""}>${i+1} · ${n}</option>`).join("")}</select></section>`:""}
   ${filas.length?`<div class="grid-wrap"><table class="xl act"><thead><tr><th class="emp" rowspan="2">Empresa</th><th class="pa" colspan="${COLS_ACT.length}">Puntos a actualizar</th><th rowspan="2">Estatus</th></tr><tr>${COLS_ACT.map(([,l])=>`<th class="n">${l}</th>`).join("")}</tr></thead>
@@ -1976,6 +2043,7 @@ function viewTarifas(){
       <div class="two"><div class="field"><label>Límite anual RESICO personas físicas</label>${inp("limPF",CFG.limPF)}</div>
         <div class="field"><label>Retención de ISR RESICO (%)</label>${inp("retIsrResico",CFG.retIsrResico,4)}</div></div></section>
     <button class="btn primary full big" type="submit">Guardar tablas y tarifas</button>
+    <div class="two"><button class="btn full" type="button" data-act="plantillaTar">${ic("down")} Descargar en Excel</button><button class="btn full" type="button" data-act="subirTar">${ic("down")} Subir Excel</button></div>
     <button class="btn ghost full" type="button" data-act="tarifasBase">Regresar a los valores originales</button>
   </form>`;
 }
@@ -1985,7 +2053,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.74"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.75"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2489,6 +2557,71 @@ const act={
     try{await API.ponerAcceso(d.e,"cliente");toast("Ya no es administrador",3000);await cargarCuentas()}catch(e){toast(errTxt(e),5000)}},
   cerrarSheet(){closeSheet()},
   uTab(d){S.uTab=d.t;render()},
+  async arrastrarTodo(){
+    if(S.m<=1)return;const ant=MESES[S.m-2].toLowerCase(),act=MESES[S.m-1].toLowerCase();
+    if(!confirm(`Se van a calcular los acumulados de ${act} con lo de ${ant} (ingresos, deducciones, pagos provisionales, retenciones y saldo a favor de IVA) en todas las empresas.\n\nLo que ya esté capturado en ${act} se reemplaza. Los meses declarados no se tocan.\n\n¿Continuar?`))return;
+    MEMO={};let n=0,e=0;toast("Calculando…",1500);
+    for(const c of clientesOrden()){try{if(await aplicarArrastre(c,S.m,false))e++}catch(er){toast(errTxt(er),5000);break}}
+    MEMO={};render();toast(e?`✓ Acumulados de ${ant} cargados en ${e} empresa${e===1?"":"s"}`:"No había nada que traer",4000);
+  },
+  plantillaAct(){
+    const H=new XL.Hoja("Actualizacion "+MESES[S.m-1]);const W=COLS_ACT.length;H.w=[12,34,14,...COLS_ACT.map(()=>17)];
+    H.set(0,0,"ACTUALIZACIÓN DE PRECIERRES · "+MESES[S.m-1].toUpperCase()+" "+YEAR,"banner");for(let k=1;k<W+3;k++)H.set(0,k,"","banner");H.merge(0,0,0,W+2);H.h[0]=30;
+    H.set(1,0,"Llena las celdas amarillas y sube este archivo en la app (Actualización de precierres → Subir Excel lleno). No cambies la columna CLAVE. Las celdas con — no aplican para ese régimen.","nota");H.merge(1,0,1,W+2);H.h[1]=30;
+    ["CLAVE","EMPRESA","RÉGIMEN",...COLS_ACT.map(([k])=>ACT_LBL[k]||k)].forEach((t,i)=>H.set(3,i,t,"enc"));H.h[3]=44;
+    let r=4;
+    for(const c of clientesOrden())(c.regimenes||[]).forEach((reg,i)=>{
+      H.set(r,0,c.id+"|"+reg,"celda");H.set(r,1,c.nombre,"celda");H.set(r,2,abrev(c,reg),"celdaC");
+      COLS_ACT.forEach(([k,,ap],j)=>{const ok=ap.includes(reg)&&!(k==="iva_favor_ant"&&i>0);
+        if(!ok){H.set(r,3+j,"—","celdaC");return}
+        const v=k==="coef"?(aj(c.id,S.m,reg,"coef")||num(c.coef)):k==="iva_favor_ant"?num(ajustes(c.id,S.m).iva_favor_ant):aj(c.id,S.m,reg,k);
+        H.set(r,3+j,v?r2(v):"","amarillo")});r++});
+    descargar(("ACTUALIZACION-"+MESES[S.m-1]+"-"+YEAR).toUpperCase()+".xlsx",XL.libro([H]));
+  },
+  subirAct(){pedirArchivo(async file=>{
+    let rows;try{rows=await leerHoja(file)}catch(er){toast("No pude leer el archivo: "+errTxt(er),6000);return}
+    const hi=rows.findIndex(r=>String(r[0]||"").trim().toUpperCase()==="CLAVE");if(hi<0){toast("No encontré la columna CLAVE. Usa la plantilla que descarga la app.",6000);return}
+    const head=rows[hi].map(h=>String(h||"").trim().toLowerCase()),colDe={};
+    COLS_ACT.forEach(([k])=>{const i=head.indexOf(String(ACT_LBL[k]||k).toLowerCase());if(i>=0)colDe[k]=i});
+    const porEmp=new Map();let celdas=0,omit=0;
+    for(const r of rows.slice(hi+1)){const key=String(r[0]||"").trim();if(!key.includes("|"))continue;
+      const[pre,reg]=key.split("|"),c=Object.values(S.clientes).find(x=>x.id===pre&&(x.regimenes||[]).includes(reg));if(!c){omit++;continue}
+      if(periodo(c.id,S.m).estado==="declarado"){omit++;continue}
+      const p=porEmp.get(c.id)||clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};
+      for(const[k,,ap]of COLS_ACT){if(!(k in colDe)||!ap.includes(reg))continue;const v=numX(r[colDe[k]]);if(v===null)continue;
+        if(k==="iva_favor_ant")p.ajustes.iva_favor_ant=v;else{p.ajustes[reg]=p.ajustes[reg]||{};p.ajustes[reg][k]=v}celdas++}
+      porEmp.set(c.id,p)}
+    if(!celdas){toast("El archivo no traía cantidades para cargar.",5000);return}
+    if(!confirm(`Se van a cargar ${celdas} dato${celdas===1?"":"s"} en ${porEmp.size} empresa${porEmp.size===1?"":"s"} para ${MESES[S.m-1].toLowerCase()} ${YEAR}.${omit?`\n(${omit} fila${omit===1?"":"s"} se omiten: empresa no encontrada o mes declarado)`:""}\n\n¿Continuar?`))return;
+    try{for(const[cid,p]of porEmp){p.ajustes._mod=hoyISO();p.ajustes._act=true;const s2=await API.setPeriodo(p);S.periodos[pkey(cid,S.m)]=s2||p}
+      MEMO={};render();toast(`✓ Actualización cargada: ${porEmp.size} empresa${porEmp.size===1?"":"s"}`,4000)}catch(er){toast(errTxt(er),6000)}
+  })},
+  plantillaTar(){
+    const H=new XL.Hoja("Tarifas "+YEAR);H.w=[16,46,18,18,18];
+    H.set(0,0,"TABLAS Y TARIFAS","banner");for(let k=1;k<5;k++)H.set(0,k,"","banner");H.merge(0,0,0,4);H.h[0]=30;
+    H.set(1,0,"Cambia solo las celdas amarillas y sube el archivo en Tablas y tarifas → Subir Excel. No cambies la columna CLAVE.","nota");H.merge(1,0,1,4);
+    ["CLAVE","CONCEPTO","VALOR 1","VALOR 2","VALOR 3"].forEach((t,i)=>H.set(3,i,t,"enc"));let r=4;
+    const sim=[["tasaPM","Tasa de ISR personas morales (%)"],["iva","Tasa general de IVA (%)"],["limPM","Límite anual RESICO personas morales"],["retAut","Retención de IVA a autotransporte (%)"],["retIvaPF","Retención de IVA personas físicas (%)"],["retIsrPF","Retención de ISR personas físicas (%)"],["limPF","Límite anual RESICO personas físicas"],["retIsrResico","Retención de ISR RESICO (%)"]];
+    for(const[k,l]of sim){H.set(r,0,k,"celda");H.set(r,1,l,"celda");H.set(r,2,num(CFG[k]),"amarillo");r++}
+    r++;H.set(r,1,"Tarifa mensual art. 96 · VALOR 1 = límite inferior · VALOR 2 = cuota fija · VALOR 3 = % sobre excedente","negrita");r++;
+    CFG.tarifaPF.forEach((t,i)=>{H.set(r,0,"pf"+(i+1),"celda");H.set(r,1,"Renglón "+(i+1),"celda");t.forEach((v,j)=>H.set(r,2+j,v,"amarillo"));r++});
+    r++;H.set(r,1,"RESICO personas físicas · VALOR 1 = límite inferior · VALOR 2 = tasa (%)","negrita");r++;
+    CFG.resicoPFli.forEach((t,i)=>{H.set(r,0,"resico"+(i+1),"celda");H.set(r,1,"Renglón "+(i+1),"celda");t.forEach((v,j)=>H.set(r,2+j,v,"amarillo"));r++});
+    descargar("TABLAS-Y-TARIFAS-"+YEAR+".xlsx",XL.libro([H]));
+  },
+  subirTar(){pedirArchivo(async file=>{
+    let rows;try{rows=await leerHoja(file)}catch(er){toast("No pude leer el archivo: "+errTxt(er),6000);return}
+    const nuevo=clone(CFG);let n=0;
+    for(const r of rows){const k=String(r[0]||"").trim();if(!k)continue;const v=[2,3,4].map(i=>numX(r[i]));
+      if(k in CFG_BASE&&typeof CFG_BASE[k]==="number"&&v[0]!==null){nuevo[k]=v[0];n++}
+      else if(/^pf\d+$/.test(k)){const i=+k.slice(2)-1;if(nuevo.tarifaPF[i]&&v.every(x=>x!==null)){nuevo.tarifaPF[i]=v;n++}}
+      else if(/^resico\d+$/.test(k)){const i=+k.slice(6)-1;if(nuevo.resicoPFli[i]&&v[0]!==null&&v[1]!==null){nuevo.resicoPFli[i]=[v[0],v[1]];n++}}}
+    if(!n){toast("No encontré datos. Usa el Excel que descarga la app.",6000);return}
+    if(!(nuevo.tasaPM>0&&nuevo.tasaPM<100)){toast("Revisa la tasa de ISR de personas morales en el archivo.",6000);return}
+    if(!confirm(`Se van a actualizar ${n} renglones de las tablas y tarifas. Todos los cálculos usarán los valores nuevos.\n\n¿Continuar?`))return;
+    try{await API.saveConfig(nuevo);CFG=Object.assign(clone(CFG_BASE),nuevo);MEMO={};render();toast("✓ Tablas y tarifas cargadas desde Excel",4000)}catch(er){toast(errTxt(er),6000)}
+  })},
+
   renGrupo(d){const mail=(d.mail||"").toLowerCase();const cs=Object.values(S.clientes).filter(o=>(o.email_cliente||"").toLowerCase()===mail);
     const act0=cs.map(x=>x.grupo).find(Boolean)||"";
     openSheet("Nombre del grupo",`<form id="fGrupo" class="stack"><input type="hidden" name="mail" value="${esc(mail)}">
@@ -2578,6 +2711,7 @@ const act={
     MEMO={};if(d.e==="declarado")p.resumen=resumenDe(c,S.m);
     else if(p.resumen&&d.e!=="declarado")p.resumen=null;
     try{const s=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s||p;
+      if(d.e==="declarado"&&S.m<12){MEMO={};try{const n=await aplicarArrastre(c,S.m+1,true);if(n){toast("Mes declarado · acumulados pasados a "+MESES[S.m].toLowerCase(),4000);render();return}}catch(_){}}
       toast({abierto:"Captura autorizada para el cliente",bloqueado:"Captura cerrada",precierre:"Precierre hecho: el cliente ya no puede capturar",declarado:"Mes marcado como declarado"}[d.e])}catch(e){toast(errTxt(e),5000)}
     render();
   },
