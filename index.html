@@ -696,6 +696,19 @@ details.ucard[open] .u-chev{transform:rotate(180deg)}
 .at-i{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--accent-soft);color:var(--accent)}
 .at-i .ic{width:18px;height:18px}.at-i.up .ic{transform:rotate(180deg)}
 .at span:last-child{display:flex;flex-direction:column;gap:2px}.at small{color:var(--muted);font-size:.78rem;line-height:1.3}
+.add-g{display:inline-flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.btn.xl-up{display:inline-flex;align-items:center;gap:6px}.btn.xl-up .ic{width:15px;height:15px;transform:rotate(180deg)}
+.xl-cta{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 16px;border:1px dashed #9DB3DA;border-radius:16px;background:var(--surface);color:inherit;font:inherit;cursor:pointer}
+.xl-cta>.ic:first-child{flex:none;width:36px;height:36px;padding:9px;border-radius:11px;background:#E3F4EA;color:#1E7B4F;transform:rotate(180deg)}
+.xl-cta span{flex:1;display:flex;flex-direction:column;gap:2px}.xl-cta small{color:var(--muted);font-size:.8rem}.xl-cta>.ic:last-child{width:16px;height:16px;color:var(--muted)}
+.imp-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.imp-res div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}.imp-res span{font-size:.75rem;color:var(--muted);font-weight:700;text-transform:uppercase}.imp-res b{font-size:1.4rem}.imp-res small{color:var(--muted)}
+.imp-list{max-height:42vh;overflow:auto;display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:12px;padding:8px}
+.imp-r{display:flex;align-items:center;gap:10px;padding:6px 4px;border-bottom:1px solid var(--line)}.imp-r:last-child{border-bottom:0}
+.imp-c{flex:1;min-width:0;display:flex;flex-direction:column}.imp-c b{font-size:.88rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imp-c small{color:var(--muted);font-size:.75rem}
+.pill.gas{background:#E3EAF8;color:#3F5A9E}
+.imp-emp{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;background:var(--accent-soft)}
+.imp-emp span:last-child{display:flex;flex-direction:column;min-width:0}.imp-emp small{color:var(--muted);font-size:.75rem}.imp-emp b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pwbox{position:relative}
 .pwbox input{padding-right:52px!important}
 .pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:10px;cursor:pointer}
@@ -1525,6 +1538,50 @@ async function leerHoja(file){
 function pedirArchivo(cb){const i=document.createElement("input");i.type="file";i.accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv";i.onchange=()=>{if(i.files[0])cb(i.files[0])};i.click()}
 const numX=v=>typeof v==="number"?v:v==null||String(v).trim()===""||/^[—–-]$/.test(String(v).trim())?null:(x=>isNaN(x)?null:x)(+String(v).replace(/[$,\s]/g,""));
 
+
+/* ================= Importar ingresos y gastos desde Excel ================= */
+const IMP_COLS={tipo:["tipo","movimiento","ingreso/gasto","tipo de movimiento"],fecha:["fecha","fecha de emision","fecha emision","fecha de la factura","dia"],
+  concepto:["concepto","descripcion","detalle","nombre","razon social","cliente","proveedor","emisor","receptor"],rfc:["rfc","rfc emisor","rfc receptor","rfc cliente","rfc proveedor"],
+  subtotal:["importe sin iva","subtotal","sub total","importe","base","monto","valor"],iva:["iva","iva trasladado","iva 16%","iva 16","impuesto"],total:["total","importe total","monto total"],
+  tasa:["tasa","tasa iva","tasa de iva","% iva"],forma:["forma","estatus","cobro","cobrado","forma de pago","metodo de pago","f"],pagada:["pagada","pagado","ya la pague","pagada (si/no)","deducible"],
+  iva_ret:["iva retenido","ret iva","retencion iva","iva ret"],isr_ret:["isr retenido","ret isr","retencion isr","isr ret"],nota:["nota","notas","comentario","observaciones"]};
+const normH=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[.:*]/g,"").replace(/\s+/g," ").trim();
+function fechaDe(v){
+  if(typeof v==="number"&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*86400000));return d.toISOString().slice(0,10)}
+  const t=String(v||"").trim();let m;
+  if((m=t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)))return`${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;
+  if((m=t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))){const y=m[3].length===2?"20"+m[3]:m[3];return`${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`}
+  return null}
+function leerMovs(rows,tipoDef){
+  let hi=-1,map={};
+  for(let i=0;i<Math.min(rows.length,25);i++){const h=(rows[i]||[]).map(normH),mm={};
+    for(const[k,syn]of Object.entries(IMP_COLS)){const j=h.findIndex(x=>syn.includes(x));if(j>=0&&!Object.values(mm).includes(j))mm[k]=j}
+    if(("subtotal" in mm||"total" in mm)&&Object.keys(mm).length>=2){hi=i;map=mm;break}}
+  if(hi<0)return{error:"No encontré las columnas. El Excel necesita al menos una columna de IMPORTE (o SUBTOTAL o TOTAL) con su encabezado."};
+  const out=[];let omit=0;
+  for(const r of rows.slice(hi+1)){if(!r||!r.some(v=>v!==undefined&&v!==""))continue;
+    const g=k=>k in map?r[map[k]]:undefined;
+    const tt=normH(g("tipo"));const tipo=/^(g|e|c|egreso|gasto|compra)/.test(tt)&&!/cobr/.test(tt)?"gasto":/^(i|v|ingreso|venta)/.test(tt)?"ingreso":tipoDef;
+    if(!tipo){omit++;continue}
+    const tz=normH(g("tasa"));let tasa=/exent/.test(tz)?"exento":/^0(\.0+)?%?$|^0 ?%$/.test(tz)?"0":"16";
+    let sub=numX(g("subtotal")),iva=numX(g("iva")),tot=numX(g("total"));
+    if(sub===null&&tot!==null){sub=tasa==="16"?(iva!==null?tot-iva:tot/(1+CFG.iva/100)):tot}
+    if(sub===null||!sub){omit++;continue}
+    if(iva===null)iva=tasa==="16"?Math.round(sub*CFG.iva)/100:0;else if(!g("tasa"))tasa=Math.abs(iva-sub*CFG.iva/100)<1?"16":iva===0?"0":"manual";
+    const fz=normH(g("forma"));const estatus=tipo==="ingreso"?(/credit|^1$|pendiente|no cobr|ppd/.test(fz)?"I":/^ma$|anterior|complement/.test(fz)?"MA":"C"):null;
+    const pz=normH(g("pagada"));const pagada="pagada" in map?!/^(no|n|0|false|pendiente)$/.test(pz):true;
+    out.push({tipo,fecha:fechaDe(g("fecha")),concepto:String(g("concepto")??"").trim()||(tipo==="ingreso"?"Ingreso":"Gasto"),rfc:String(g("rfc")??"").trim().toUpperCase(),
+      subtotal:Math.round(sub*100)/100,iva:Math.round(iva*100)/100,tasa,estatus,pagada,iva_ret:numX(g("iva_ret")),isr_ret:numX(g("isr_ret")),nota:String(g("nota")??"").trim()||null})}
+  return{filas:out,omit,cols:Object.keys(map)}}
+function plantillaMovs(){
+  const H=new XL.Hoja("Mis facturas");H.w=[12,13,34,16,16,13,13,14,12,13,13,28];
+  H.set(0,0,"MIS INGRESOS Y GASTOS · "+MESES[S.m-1].toUpperCase()+" "+YEAR,"banner");for(let k=1;k<12;k++)H.set(0,k,"","banner");H.merge(0,0,0,11);H.h[0]=30;
+  H.set(1,0,"Una fila por factura. TIPO: Ingreso o Gasto · TASA IVA: 16, 0 o Exento · FORMA (ingresos): Contado, Crédito o MA (cobro de meses anteriores) · PAGADA (gastos): Sí o No. Las retenciones son opcionales.","nota");H.merge(1,0,1,11);H.h[1]=34;
+  ["TIPO","FECHA","CONCEPTO","RFC","IMPORTE SIN IVA","TASA IVA","IVA","FORMA","PAGADA","IVA RETENIDO","ISR RETENIDO","NOTA"].forEach((t,i)=>H.set(3,i,t,"enc"));
+  const ej=[["Ingreso",`01/${String(S.m).padStart(2,"0")}/${YEAR}`,"Ejemplo: venta o servicio","",10000,16,1600,"Contado","","","",""],["Gasto",`02/${String(S.m).padStart(2,"0")}/${YEAR}`,"Ejemplo: compra de material","",2000,16,320,"","Sí","","",""]];
+  ej.forEach((r,i)=>r.forEach((v,j)=>H.set(4+i,j,v,typeof v==="number"?"amarillo":"celda")));
+  descargar(("FACTURAS-"+MESES[S.m-1]+"-"+YEAR).toUpperCase()+".xlsx",XL.libro([H]));
+}
 /* ================= Arrastre de acumulados: lo del mes anterior pasa al mes actual ================= */
 function arrastre(c,reg,m){
   if(m<=1)return null;const pm=m-1,A=k=>aj(c.id,pm,reg,k),o={};
@@ -1780,7 +1837,7 @@ function grupoMovs(c,m,k,edit){
   const tot=ms.reduce((t,x)=>t+(+x.subtotal||0),0);
   return`<section class="grp${open?" open":""}">
     <div class="grp-top"><button class="grp-h" data-act="abre" data-k="${k}" aria-expanded="${!!open}"><span><b>${ing?"Ingresos":"Gastos"}</b><span class="small muted">${ms.length} ${ms.length===1?"registro":"registros"} · toca para ${open?"ocultar":"ver"} el desglose</span></span><span class="grp-t">${money(tot)}<i>${open?"▴":"▾"}</i></span></button>
-      ${edit&&esAdmin()&&!S.preview?`<button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button>`:""}</div>
+      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
     ${open?`<div class="grp-b">${tablaMovs(c,m,ing?"ingreso":"gasto")}</div>`:""}</section>`;
 }
 function listaCliente(c,m){
@@ -1889,7 +1946,7 @@ function panelMovs(c,m,k){
   const pend=ing&&edit&&m===defM?pendientesCobro(c).filter(x=>x.mes<m):[];
   return`<section class="card stack mvcard">
     <div class="mv-top"><div><h3 style="margin:0">${ing?"Ingresos":"Gastos"}</h3><span class="small muted">${ms.length} ${ms.length===1?"registro":"registros"} · ${MESES[m-1]} ${YEAR}</span></div>
-      ${edit&&esAdmin()&&!S.preview?`<button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button>`:""}</div>
+      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
     ${tablaMovs(c,m,ing?"ingreso":"gasto")}</section>
     ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen una, toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
       <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${money(x.subtotal)}</td><td class="n">${money(x.iva)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">Pasar a cobrado</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
@@ -1962,7 +2019,8 @@ function viewPanelCliente(){
     <span class="ec-nota">Una vez concluido el mes, ya no se podrá actualizar ni agregar nada.</span></div></div>
   ${limiteCard(c,S.m)}
   </aside><div class="emp-main">
-  ${!prev&&puedeCapturar(c.id,S.m)?`<div class="quick"><button class="qk ing" data-act="nuevoMov" data-t="ingreso"><span class="qk-ic">+</span><span><b>Agregar ingreso</b><small>Una factura que emitiste</small></span></button><button class="qk gas" data-act="nuevoMov" data-t="gasto"><span class="qk-ic">+</span><span><b>Agregar gasto</b><small>Una factura que pagaste</small></span></button></div>`:""}
+  ${!prev&&puedeCapturar(c.id,S.m)?`<div class="quick"><button class="qk ing" data-act="nuevoMov" data-t="ingreso"><span class="qk-ic">+</span><span><b>Agregar ingreso</b><small>Una factura que emitiste</small></span></button><button class="qk gas" data-act="nuevoMov" data-t="gasto"><span class="qk-ic">+</span><span><b>Agregar gasto</b><small>Una factura que pagaste</small></span></button></div>
+  <button class="xl-cta" data-act="importarMovs">${ic("down")}<span><b>¿Tienes tus facturas en Excel?</b><small>Súbelo y la app jala tus ingresos y gastos</small></span>${ic("arrow")}</button>`:""}
   ${tabsHTML([["ing","Ingresos"],["gas","Gastos"],["historial","Mis meses"]])}
   <section class="stack">${S.tabC==="historial"?tabHistorial(c):panelMovs(c,S.m,S.tabC)}</section>
   <div class="bigbtns two"><button class="tile-btn dl-t" data-act="xlsCliente"><span class="dl-ic xl">${ic("down")}</span><span><b>Descargar Excel</b><span>Precierre del mes</span></span></button><button class="tile-btn dl-t" data-act="pdfCliente"><span class="dl-ic pdf">${ic("down")}</span><span><b>Descargar PDF</b><span>Para imprimir o enviar</span></span></button></div>
@@ -2053,7 +2111,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.75"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.76"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2564,6 +2622,50 @@ const act={
     for(const c of clientesOrden()){try{if(await aplicarArrastre(c,S.m,false))e++}catch(er){toast(errTxt(er),5000);break}}
     MEMO={};render();toast(e?`✓ Acumulados de ${ant} cargados en ${e} empresa${e===1?"":"s"}`:"No había nada que traer",4000);
   },
+  importarMovs(){
+    openSheet("Subir desde Excel",`<div class="stack">
+      ${esAdmin()&&!S.preview?`<div class="imp-emp">${regIcon(S.clientes[S.cid])}<span><small>Se cargan en</small><b>${esc(S.clientes[S.cid].nombre)}</b><small>${MESES[S.m-1]} ${YEAR} · ${esc(abrev(S.clientes[S.cid],regDe(S.clientes[S.cid])))}</small></span></div>
+      <p class="small muted" style="margin:0">Sirve para el Excel que te manda el cliente o para tu propio control de facturas. Para otra empresa o mes, cámbialos antes de subir.</p>`
+      :`<p>Si llevas tus facturas en un Excel, la app puede jalar tus <b>ingresos y gastos</b> de ${MESES[S.m-1].toLowerCase()} ${YEAR}.</p>`}
+      <ol class="small" style="padding-left:18px;margin:0;line-height:1.6"><li>Tu archivo necesita una fila de encabezados con al menos <b>IMPORTE</b> (o SUBTOTAL o TOTAL). Si trae FECHA, CONCEPTO, RFC, IVA y TIPO, también los toma.</li><li>Si no estás seguro, descarga la <b>plantilla</b>, pega tus datos y súbela.</li><li>Antes de guardar te muestro lo que encontré para que lo revises.</li></ol>
+      <button class="btn full" data-act="plantillaMovsBtn">${ic("down")} Descargar plantilla</button>
+      <div class="two"><button class="btn primary full" data-act="subirMovs" data-t="ingreso">Subir ingresos</button><button class="btn primary full" data-act="subirMovs" data-t="gasto">Subir gastos</button></div>
+      <button class="btn ghost full" data-act="subirMovs" data-t="">Mi archivo trae los dos (columna TIPO)</button></div>`)},
+  plantillaMovsBtn(){plantillaMovs()},
+  subirMovs(d){const c=S.clientes[S.cid];if(!c)return;
+    if(!esAdmin()&&!puedeCapturar(c.id,S.m)){toast("La captura de este mes está cerrada.",4000);return}
+    pedirArchivo(async file=>{
+      let rows;try{rows=await leerHoja(file)}catch(er){toast("No pude leer el archivo: "+errTxt(er),6000);return}
+      const R=leerMovs(rows,d.t||null);if(R.error){toast(R.error,7000);return}
+      const otroMes=f=>f.fecha&&(+f.fecha.slice(0,4)!==YEAR||+f.fecha.slice(5,7)!==S.m);
+      const fuera=R.filas.filter(f=>otroMes(f)&&!(esAdmin()&&+f.fecha.slice(0,4)===YEAR&&periodo(c.id,+f.fecha.slice(5,7)).estado!=="declarado"));
+      const ok=R.filas.filter(f=>!fuera.includes(f));
+      if(!ok.length){toast(fuera.length?`Las ${fuera.length} facturas son de otro mes. Cambia el mes en la app y vuelve a subirlo.`:"No encontré facturas con importe en el archivo.",7000);return}
+      const yaEsta=f=>Object.values(S.movs).some(x=>x.cliente_id===c.id&&x.tipo===f.tipo&&Math.abs(+x.subtotal-f.subtotal)<0.01&&(x.fecha||"")===(f.fecha||"")&&(x.rfc||"")===(f.rfc||""));
+      const dup=ok.filter(yaEsta);
+      S.impMovs=ok;S.impDup=dup;const nI=ok.filter(f=>f.tipo==="ingreso"),nG=ok.filter(f=>f.tipo==="gasto");
+      const t=a=>a.reduce((x,f)=>x+f.subtotal,0);
+      openSheet("Revisa antes de guardar",`<div class="stack">
+        <p>Encontré <b>${ok.length}</b> factura${ok.length===1?"":"s"} para <b>${esc(c.nombre)}</b>${(()=>{const ms=[...new Set(ok.map(f=>f.fecha?+f.fecha.slice(5,7):S.m))].sort((a,b)=>a-b);return ms.length>1?" en "+ms.map(m=>MESES[m-1].toLowerCase()).join(", ")+" "+YEAR:" en "+MESES[ms[0]-1].toLowerCase()+" "+YEAR})()}:</p>
+        ${R.cols?`<p class="small muted" style="margin:0">Columnas que reconocí: ${R.cols.map(k=>({tipo:"Tipo",fecha:"Fecha",concepto:"Concepto",rfc:"RFC",subtotal:"Importe",iva:"IVA",total:"Total",tasa:"Tasa",forma:"Forma",pagada:"Pagada",iva_ret:"IVA ret.",isr_ret:"ISR ret.",nota:"Nota"}[k])).join(" · ")}</p>`:""}
+        ${ok.some(f=>!f.fecha)?`<p class="small muted" style="margin:0">Las que no traen fecha se guardan con fecha de hoy.</p>`:""}
+        <div class="imp-res">${nI.length?`<div><span>Ingresos</span><b>${nI.length}</b><small>${money(t(nI))} sin IVA</small></div>`:""}${nG.length?`<div><span>Gastos</span><b>${nG.length}</b><small>${money(t(nG))} sin IVA</small></div>`:""}</div>
+        ${fuera.length||R.omit?`<p class="note small" style="background:#FFF4E5;color:#7A3F0C">${fuera.length?`${fuera.length===1?"1 fila tiene fecha de otro mes y no se sube":fuera.length+" filas tienen fecha de otro mes y no se suben"}${esAdmin()?" (año distinto o mes declarado)":""}. `:""}${R.omit?`${R.omit===1?"1 fila sin importe se omite.":R.omit+" filas sin importe se omiten."}`:""}</p>`:""}
+        <div class="imp-list">${ok.slice(0,40).map(f=>`<div class="imp-r"><span class="pill sm ${f.tipo==="ingreso"?"ok":"gas"}">${f.tipo==="ingreso"?"Ingreso":"Gasto"}</span><span class="imp-c"><b>${esc(f.concepto)}</b><small>${f.fecha?fechaCorta(f.fecha):"Sin fecha"}${f.tipo==="ingreso"?" · "+({C:"Contado",I:"Crédito",MA:"Mes anterior"}[f.estatus]):f.pagada?" · Pagada":" · No pagada"}</small></span><b>${money(f.subtotal+f.iva)}</b></div>`).join("")}${ok.length>40?`<p class="small muted">…y ${ok.length-40} más</p>`:""}</div>
+        ${dup.length?`<label class="check" style="background:#FFF4E5;border-radius:10px;padding:10px 12px"><input type="checkbox" id="impSinDup" checked onchange="const n=${ok.length}-(this.checked?${dup.length}:0);const b=document.getElementById('impGo');b.textContent=n?'Guardar '+n+' factura'+(n===1?'':'s'):'No hay facturas nuevas';b.disabled=!n"><span><b>${dup.length} ya ${dup.length===1?"estaba capturada":"estaban capturadas"}</b> (mismo importe, fecha y RFC). No volver a subirlas.</span></label>`:""}
+        ${(()=>{const n=ok.length-dup.length;return`<button class="btn primary full big" id="impGo" data-act="confirmarImp"${n?"":" disabled"}>${n?`Guardar ${n} factura${n===1?"":"s"}`:"No hay facturas nuevas"}</button>`})()}
+        <button class="btn ghost full" data-act="cerrarSheet">Cancelar</button></div>`)})},
+  async confirmarImp(d,ev){const c=S.clientes[S.cid],sd=$("#impSinDup"),L=(S.impMovs||[]).filter(f=>!(sd&&sd.checked&&(S.impDup||[]).includes(f)));if(!c||!L.length)return;
+    const b=ev&&ev.target.closest("button");if(b){if(b.disabled)return;b.disabled=true;b.innerHTML='<span class="spin"></span> Guardando…'}
+    let n=0;const dia=S.m===new Date().getMonth()+1&&YEAR===new Date().getFullYear()?hoyISO():`${YEAR}-${String(S.m).padStart(2,"0")}-01`;
+    try{for(const f of L){const ing=f.tipo==="ingreso";let ivr=f.iva_ret,isr=f.isr_ret;
+        if(ing&&ivr===null&&isr===null&&f.estatus!=="I"){const r=retDe(c,f.subtotal,f.estatus);ivr=r.iva;isr=r.isr}
+        const m={cliente_id:c.id,anio:YEAR,mes:f.fecha&&+f.fecha.slice(0,4)===YEAR?+f.fecha.slice(5,7):S.m,fecha:f.fecha||dia,tipo:f.tipo,regimen:regDe(c),concepto:f.concepto,rfc:f.rfc,estatus:f.estatus,subtotal:f.subtotal,iva:f.iva,
+          iva_ret:ivr||0,isr_ret:isr||0,tasa_iva:f.tasa,ref_id:null,deducible:ing?true:f.pagada,capturado_por:esAdmin()?"admin":"cliente",nota:f.nota};
+        const s=await API.saveMov(m,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k=>s[k]=+s[k]);S.movs[s.id]=Object.assign({},m,s);n++}}
+    catch(er){toast(`Se guardaron ${n}. Error: ${errTxt(er)}`,6000)}
+    S.impMovs=null;$("#sheet").hidden=true;MEMO={};render();if(n)toast(`✓ ${n} factura${n===1?"":"s"} cargada${n===1?"":"s"} desde Excel`,4000)},
+  cerrarSheet(){$("#sheet").hidden=true},
   plantillaAct(){
     const H=new XL.Hoja("Actualizacion "+MESES[S.m-1]);const W=COLS_ACT.length;H.w=[12,34,14,...COLS_ACT.map(()=>17)];
     H.set(0,0,"ACTUALIZACIÓN DE PRECIERRES · "+MESES[S.m-1].toUpperCase()+" "+YEAR,"banner");for(let k=1;k<W+3;k++)H.set(0,k,"","banner");H.merge(0,0,0,W+2);H.h[0]=30;
