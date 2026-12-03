@@ -717,6 +717,7 @@ details.ucard[open] .u-chev{transform:rotate(180deg)}
 .dsp-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.dsp-f .field{margin:0}
 .dsp-d summary{cursor:pointer;color:var(--accent);font-weight:700;font-size:.88rem;padding:4px 0}
 .imp-c .ant{display:inline-block;background:#E8EDF8;color:#2F4680;border-radius:6px;padding:0 6px;font-weight:700;margin-right:4px}
+.notif-btn{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:8px}.notif-btn .ic{width:17px;height:17px}
 .pwbox{position:relative}
 .pwbox input{padding-right:52px!important}
 .pweye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;display:grid;place-items:center;border:0;background:transparent;color:var(--muted);border-radius:10px;cursor:pointer}
@@ -1152,10 +1153,13 @@ async function refrescarPend(){
   document.querySelectorAll(".bell").forEach(b=>{b.classList.toggle("has",S.pend>0);const n=b.querySelector(".bell-n");if(n)n.textContent=S.pend>9?"9+":S.pend;b.setAttribute("aria-label",S.pend?`${S.pend} cuenta${S.pend===1?"":"s"} esperando activación`:"Sin avisos")});
   const ae=document.activeElement,escribiendo=ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName);
   if(S.pend!==antes&&!escribiendo&&document.getElementById("sheet").hidden&&(S.vista==="tablero"||S.vista==="usuarios"))render();
+  if(S.pend>antes&&antes!==undefined&&S._pendVisto!==undefined)avisoSistema(S.pend-antes);
   if(S.pend>antes&&antes!==undefined&&S._pendVisto!==undefined)toast(`🔔 ${S.pend-antes===1?"Un cliente nuevo creó su cuenta":"Clientes nuevos crearon su cuenta"} y espera activación`,5000);
   S._pendVisto=true;
 }
-setInterval(()=>{if(document.visibilityState==="visible")refrescarPend()},60000);
+setInterval(()=>{refrescarPend()},60000);
+function avisoSistema(n){try{if(!("Notification" in window)||Notification.permission!=="granted")return;const t=n===0?"✓ Avisos activados":"🔔 "+(n===1?"Un cliente quiere entrar":n+" clientes quieren entrar"),o={body:"Está esperando que lo actives en Usuarios y accesos.",icon:"icon-192.png",badge:"icon-192.png",tag:"solemp-pend"};
+  navigator.serviceWorker&&navigator.serviceWorker.ready?navigator.serviceWorker.ready.then(r=>r.showNotification(t,o)).catch(()=>new Notification(t,o)):new Notification(t,o)}catch(_){}}
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")refrescarPend()});
 
 /* ================= Cálculo (igual que los Excel de precierre del despacho) =================
@@ -2283,7 +2287,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.77"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.78"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2764,6 +2768,7 @@ const act={
       <div class="field"><label>Correo</label><input value="${esc(S.auth.email)}" readonly disabled></div>
       <div class="row" style="gap:8px"><span class="chip">${esAdmin()?"Administrador":"Cliente"}</span></div>
       <button class="btn primary full" type="submit">Guardar</button>
+      ${esAdmin()&&"Notification" in window?`<button type="button" class="btn full notif-btn" data-act="activarAvisos">${ic("bell")} ${Notification.permission==="granted"?"Avisos activados en este dispositivo ✓":"Activar avisos en este dispositivo"}</button>`:""}
       <div class="pf-acc"><button type="button" class="btn" data-act="ayuda">? Ayuda</button><button type="button" class="btn" data-act="salir">${ic("out")} Cerrar sesión</button></div>
     </form>`)},
   quitarFoto(){S.fotoNueva=null;$("#pfAv").innerHTML=avatar({nombre:$("#pfNom").value},S.auth.email,84)},
@@ -2948,6 +2953,9 @@ const act={
       <label class="field"><span>Nombre del grupo</span><input name="grupo" maxlength="80" value="${esc(act0)}" placeholder="Ej. Grupo Castizo" required></label>
       <button class="btn primary full big" type="submit">Guardar nombre</button></form>`);
     setTimeout(()=>{const i=$("#fGrupo [name=grupo]");if(i){i.focus();i.select()}},80)},
+  async activarAvisos(){if(!("Notification" in window)){toast("Este dispositivo no permite avisos.",4000);return}
+    if(Notification.permission==="denied"){toast("Los avisos están bloqueados. Actívalos en los ajustes del navegador para esta página.",6000);return}
+    const r=await Notification.requestPermission();if(r==="granted"){avisoSistema(0);toast("✓ Listo: te avisaré en este dispositivo cuando un cliente quiera entrar",5000);closeSheet()}else toast("No se activaron los avisos.",4000)},
   campana(){S.uTab="cli";_pendT=0;this.usuarios()},
   async eliminarCuenta(d){
     const x=d.e,emps=Object.values(S.clientes).filter(c=>(c.email_cliente||"").toLowerCase()===x).map(c=>c.nombre);
