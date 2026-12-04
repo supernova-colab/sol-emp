@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#3F5A9E">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -15,10 +15,19 @@
 <title>Sol-EMP · App Contaduría</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet"></noscript>
 <link rel="preconnect" href="https://itxkuljjsbszxpwyxlse.supabase.co" crossorigin>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.100.1/dist/umd/supabase.js" defer></script>
+<script>
+/* Medición de uso (PostHog): solo cuenta visitas y botones usados; no guarda montos, facturas ni lo que se escribe. */
+if(/(^|\.)solemp\.com\.mx$|github\.io$/.test(location.hostname)){
+!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister identify alias set_config reset opt_in_capturing opt_out_capturing has_opted_out_capturing people.set people.set_once getFeatureFlag isFeatureEnabled reloadFeatureFlags group".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);
+posthog.init("phc_uwnZ53MeAio3QN6FSiZ462JF3jE7DXhc23RGApLqdgkw",{api_host:"https://us.i.posthog.com",person_profiles:"identified_only",autocapture:false,capture_pageview:true,capture_pageleave:true,disable_session_recording:true,mask_all_text:true,mask_all_element_attributes:true});
+posthog.register({app:"sol-emp"});
+}
+</script>
 <style>
 /* Layout: una sola columna amplia, tarjetas con aire; resumen arriba, detalle abajo. */
 :root{
@@ -2287,7 +2296,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.78"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.79"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2295,7 +2304,13 @@ function animarEntrada(){
   els.forEach(el=>{const fin=num(el.textContent.replace(/[^0-9.-]/g,""));if(!(fin>0))return;const t0=performance.now(),D=750;
     const paso=t=>{const u=Math.min(1,(t-t0)/D),e=1-Math.pow(1-u,3);el.textContent=money(fin*e);if(u<1)requestAnimationFrame(paso)};requestAnimationFrame(paso)});
 }
+/* Medición de uso */
+const PH=()=>(window.posthog&&typeof window.posthog.capture==="function")?window.posthog:null;
+function rastro(ev,props){try{const p=PH();if(p)p.capture(ev,Object.assign({rol:S.auth?(esAdmin()?"admin":"cliente"):"sin sesión"},props||{}))}catch(e){}}
+let PH_ID=null;
+function phIdentificar(){try{const p=PH();if(!p||!S.auth||!S.auth.email)return;if(PH_ID===S.auth.email)return;PH_ID=S.auth.email;p.identify(S.auth.email,{email:S.auth.email,rol:esAdmin()?"admin":"cliente"});rastro("sesion_iniciada")}catch(e){}}
 function render(){
+  phIdentificar();
   MEMO={};
   const v=S.sec==="contacto"?viewContacto():viewTrabajo();
   $("#app").classList.remove("enter");
@@ -2748,7 +2763,7 @@ const act={
   async demoAdmin(){entrar(await Local.signIn("admin@demo.mx"))},
   async demoCliente(){entrar(await Local.signIn("cliente@demo.mx"))},
   lgModo(d){S.login=d.m;render()},
-  async salir(){$("#sheet").hidden=true;const pa=$("#printArea");if(pa){pa.hidden=true;document.body.classList.remove("printing")}
+  async salir(){rastro("sesion_cerrada");try{PH_ID=null;PH()&&PH().reset()}catch(e){}$("#sheet").hidden=true;const pa=$("#printArea");if(pa){pa.hidden=true;document.body.classList.remove("printing")}
     try{await API.signOut()}catch(e){}
     Object.assign(S,{auth:null,clientes:{},periodos:{},movs:{},cid:null,vista:"tablero",preview:false,sec:"trabajo",q:"",filtro:"todos",cuentas:null,confirm:null,mov:null,_vk:null,tabC:"ing"});render();scrollTo(0,0)},
   async recargar(d,ev){
@@ -3092,7 +3107,7 @@ const act={
 document.addEventListener("click",e=>{
   const pe=e.target.closest("[data-pw]");if(pe){const i=pe.parentElement.querySelector("input");const ver=i.type==="password";i.type=ver?"text":"password";pe.classList.toggle("on",ver);const t=ver?"Ocultar contraseña":"Mostrar contraseña";pe.setAttribute("aria-label",t);pe.title=t;i.focus({preventScroll:true});try{const n=i.value.length;i.setSelectionRange(n,n)}catch(_){}return}
   const t=e.target.closest("[data-act]");
-  if(t&&!t.disabled){e.preventDefault();act[t.dataset.act]&&act[t.dataset.act](t.dataset,e);return}
+  if(t&&!t.disabled){e.preventDefault();if(t.dataset.act!=="salir")rastro("boton",{accion:t.dataset.act,pantalla:S.vista||""});act[t.dataset.act]&&act[t.dataset.act](t.dataset,e);return}
   if(e.target.id==="sheet")closeSheet();
 });
 addEventListener("scroll",()=>document.body.classList.toggle("scrolled",scrollY>260),{passive:true});
