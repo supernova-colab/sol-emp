@@ -1371,7 +1371,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.80"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.81"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2242,8 +2242,15 @@ document.addEventListener("change",async e=>{
   }
   if(t.id==="fileIn"&&t.files.length){$("#sheet").hidden=true;await importar([...t.files])}
 });
+/* Evita guardar dos veces si tocan "Guardar" dos veces seguidas (o Enter + toque). */
 document.addEventListener("submit",async e=>{
-  e.preventDefault();const fm=e.target,fid=fm.getAttribute("id"),fd=new FormData(fm),d=Object.fromEntries(fd);
+  e.preventDefault();const fm=e.target;
+  if(fm.dataset.enviando)return;
+  fm.dataset.enviando="1";const bts=[...fm.querySelectorAll("button[type=submit],button:not([type])")];bts.forEach(b=>b.disabled=true);
+  try{await manejarEnvio(e)}finally{delete fm.dataset.enviando;bts.forEach(b=>{if(b.isConnected)b.disabled=false})}
+});
+async function manejarEnvio(e){
+  const fm=e.target,fid=fm.getAttribute("id"),fd=new FormData(fm),d=Object.fromEntries(fd);
   if(fid==="fContacto"){
     const txt="Hola, Sol-Emp. Soy "+d.nombre.trim()+(d.tel?" ("+d.tel.trim()+")":"")+".\nMe interesa: "+d.servicio+"."+(d.mensaje.trim()?"\n\n"+d.mensaje.trim():"");
     const href="mailto:"+FIRMA.correo+"?subject="+encodeURIComponent("Solicitud de asesoría: "+d.servicio)+"&body="+encodeURIComponent(txt);
@@ -2353,7 +2360,7 @@ document.addEventListener("submit",async e=>{
       toast(prev?"Actualizado":"Guardado")}catch(er){toast(errTxt(er),5000);return}
     $("#sheet").hidden=true;S.confirm=null;S.mov=null;render();
   }
-});
+}
 
 /* ================= Arranque ================= */
 async function iniciar(){
