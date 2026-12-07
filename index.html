@@ -417,6 +417,12 @@ table.xl tr.trt td{font-weight:700;background:var(--bg);border-bottom:0}
 .ccard.sem-ok,.grupo.sem-ok{box-shadow:inset 4px 0 0 #2E9E5B,0 1px 2px rgba(20,30,60,.04),0 8px 28px rgba(30,50,110,.07)}
 td.emp.sem-rojo{box-shadow:inset 4px 0 0 #D93A30}
 td.emp.sem-ok{box-shadow:inset 4px 0 0 #2E9E5B}
+.ccard.sem-cap,.grupo.sem-cap{box-shadow:inset 4px 0 0 #E0A21B,0 1px 2px rgba(20,30,60,.04),0 8px 28px rgba(30,50,110,.07)}
+td.emp.sem-cap{box-shadow:inset 4px 0 0 #E0A21B}
+.pill.cap{background:#FFF4D6;color:#8A5A00;border:1px solid #F3DC9B}
+.fdot.a{background:#E0A21B}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill.cap{background:#3A2E12;color:#F5C55B;border-color:#5C4818}}
+
 .fdot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:1px}
 .fdot.r{background:#D93A30}.fdot.v{background:#2E9E5B}
 .okchk.r{color:#C62828;font-weight:700}.okchk.v{color:var(--favor);font-weight:700}
@@ -925,6 +931,6 @@ table.actm tr.ivar input.ycell{background:#F6C445}
 <input type="file" id="fileIn" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple hidden>
 <input type="file" id="restIn" accept=".json,application/json" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=81" defer></script>
+<script src="app.js?v=82" defer></script>
 </body>
 </html>

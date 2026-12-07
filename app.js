@@ -501,7 +501,13 @@ function ultimaMod(c){
   for(let m=1;m<=12;m++){const a=(periodo(c.id,m).ajustes||{})._mod;if(a&&a>t)t=a}
   if(!t)return"—";const[y,mo,d]=t.split("-").map(Number);return`${d} de ${MESES[mo-1].toLowerCase()}${y!==new Date().getFullYear()?" de "+y:""}`;
 }
-const actualizado=(c,m)=>!!(periodo(c.id,m).ajustes||{})._act;
+/* Estatus del precierre: "no" = pendiente (rojo) · "cap" = en captura (ámbar: ya meten datos, aún no declaran) · "ok" = actualizado (verde, ya con lo declarado) */
+const estAct=(c,m)=>{const a=(periodo(c.id,m).ajustes||{})._act;return a===true?"ok":a?"cap":"no"};
+const actualizado=(c,m)=>estAct(c,m)==="ok";
+const marcaCap=aj=>{if(aj._act!==true)aj._act="captura"};
+const SEM={ok:"sem-ok",cap:"sem-cap",no:"sem-rojo"};
+// Si el despacho escribe una cifra a mano, el arrastre automático ya no la toca.
+const marcaManual=(aj,reg,key)=>{aj._auto=aj._auto||{};if(!reg&&key==="iva_favor_ant")aj._auto._iva="m";else if(reg)(aj._auto[reg]=aj._auto[reg]||{})[key]="m"};
 const FAQ=[
   ["¿Cómo entro a la app?","Con el correo que le diste al despacho. La primera vez toca “Crear mi cuenta”, confirma el enlace que llega a tu correo y después entra con tu contraseña."],
   ["Olvidé mi contraseña","En la pantalla para entrar toca “Olvidé mi contraseña” y te llega un enlace a tu correo para poner una nueva. Revisa también la carpeta de Spam."],
@@ -863,10 +869,39 @@ async function aplicarArrastre(c,m,soloVacios){
   if(m<=1)return 0;const p=clone(periodo(c.id,m));if(p.estado==="declarado")return 0;
   p.ajustes=p.ajustes||{};let n=0;
   for(const reg of c.regimenes||[]){const o=arrastre(c,reg,m);if(!o)continue;p.ajustes[reg]=p.ajustes[reg]||{};
-    for(const k in o){if(soloVacios&&num(p.ajustes[reg][k]))continue;if(!o[k]&&!num(p.ajustes[reg][k]))continue;p.ajustes[reg][k]=o[k];n++}}
-  const fav=calcIVA(c,m-1).favor;if(fav>0&&!(soloVacios&&num(p.ajustes.iva_favor_ant))){p.ajustes.iva_favor_ant=Math.round(fav*100)/100;n++}
-  if(!n)return 0;p.ajustes._mod=hoyISO();p.ajustes._act=true;
+    for(const k in o){if(soloVacios&&num(p.ajustes[reg][k]))continue;if(!o[k]&&!num(p.ajustes[reg][k]))continue;p.ajustes[reg][k]=o[k];p.ajustes._auto=p.ajustes._auto||{};(p.ajustes._auto[reg]=p.ajustes._auto[reg]||{})[k]=o[k];n++}}
+  const fav=calcIVA(c,m-1).favor;if(fav>0&&!(soloVacios&&num(p.ajustes.iva_favor_ant))){p.ajustes.iva_favor_ant=Math.round(fav*100)/100;p.ajustes._auto=p.ajustes._auto||{};p.ajustes._auto._iva=p.ajustes.iva_favor_ant;n++}
+  if(!n)return 0;p.ajustes._mod=hoyISO();marcaCap(p.ajustes);
   const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,m)]=s2||p;return n;
+}
+/* Arrastre automático: lo de un mes pasa solo al siguiente (acumulados, pagos, retenciones, PTU, pérdidas, saldo a favor de IVA).
+   Llena los campos vacíos y los que siguen con el valor que puso el arrastre; si el despacho cambió una cifra a mano, esa se respeta. */
+let AUTO_T=null,AUTO_FIRMA={};
+function programarAutoArrastre(){if(!esAdmin()||MODO_DEMO||!S.listo)return;clearTimeout(AUTO_T);AUTO_T=setTimeout(autoArrastreTodos,900)}
+async function autoArrastreTodos(){
+  if(!esAdmin()||S.guardando)return;let cambios=0;
+  for(const c of Object.values(S.clientes)){if(!activo(c))continue;
+    for(let m=2;m<=12;m++){const k=pkey(c.id,m);if(!S.periodos[k]||!S.periodos[pkey(c.id,m-1)])continue;
+      try{if(await autoArrastre(c,m))cambios++}catch(e){console.warn("arrastre",e);return}}}
+  if(cambios){MEMO={};const y=scrollY;render();scrollTo(0,y)}
+}
+async function autoArrastre(c,m){
+  const p0=periodo(c.id,m);if(!p0||p0.estado==="declarado")return false;
+  const objetivos={};for(const reg of c.regimenes||[]){const o=arrastre(c,reg,m);if(o)objetivos[reg]=o}
+  const fav=Math.round(Math.max(0,calcIVA(c,m-1).favor)*100)/100;
+  const firma=JSON.stringify([objetivos,fav,(p0.ajustes||{})._auto||null]);if(AUTO_FIRMA[c.id+"|"+m]===firma)return false;
+  const p=clone(p0);p.ajustes=p.ajustes||{};const A=p.ajustes._auto=p.ajustes._auto||{};let n=0;
+  const tocar=(cur,prev)=>prev!=="m"&&((cur===0&&prev===undefined)||(typeof prev==="number"&&Math.abs(cur-prev)<0.005));
+  for(const reg in objetivos){p.ajustes[reg]=p.ajustes[reg]||{};A[reg]=A[reg]||{};
+    for(const k in objetivos[reg]){const val=objetivos[reg][k],cur=num(p.ajustes[reg][k]),prev=A[reg][k];
+      if(!tocar(cur,prev))continue;if(Math.abs(cur-val)<0.005&&prev!==undefined)continue;if(prev===undefined&&!val)continue;
+      p.ajustes[reg][k]=val;A[reg][k]=val;n++}}
+  {const cur=num(p.ajustes.iva_favor_ant),prev=A._iva;
+   if(tocar(cur,prev)&&!(Math.abs(cur-fav)<0.005&&prev!==undefined)&&!(prev===undefined&&!fav)){p.ajustes.iva_favor_ant=fav;A._iva=fav;n++}}
+  if(!n){AUTO_FIRMA[c.id+"|"+m]=firma;return false}
+  const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,m)]=s2||p;MEMO={};
+  AUTO_FIRMA[c.id+"|"+m]=JSON.stringify([objetivos,fav,(S.periodos[pkey(c.id,m)].ajustes||{})._auto||null]);
+  return true;
 }
 /* ================= Actualización de precierres (los 13 conceptos) ================= */
 const TODOS=["601","626","612","606","626F"];
@@ -918,7 +953,7 @@ function viewActualizar(){
   ${hayPF?`<section class="card row between" style="gap:14px;flex-wrap:wrap"><div class="stack" style="gap:2px"><b>Mes para los pagos provisionales de ISR de las personas físicas</b><span class="small muted">Número de meses que se usan en la tarifa (normalmente el mismo mes).</span></div>
     <select id="mesesPF" data-change="mesesPF" aria-label="Meses de la tarifa">${MESES.map((n,i)=>`<option value="${i+1}"${i+1===mesesPF?" selected":""}>${i+1} · ${n}</option>`).join("")}</select></section>`:""}
   ${filas.length?`<div class="grid-wrap"><table class="xl act"><thead><tr><th class="emp" rowspan="2">Empresa</th><th class="pa" colspan="${COLS_ACT.length}">Puntos a actualizar</th><th rowspan="2">Estatus</th></tr><tr>${COLS_ACT.map(([,l])=>`<th class="n">${l}</th>`).join("")}</tr></thead>
-    <tbody>${filas.map(f=>`<tr><td class="emp ${actualizado(f.c,S.m)?"sem-ok":"sem-rojo"}"><b>${esc(f.c.nombre)}</b><br><span class="small muted">${abrev(f.c,f.r)}</span></td>${COLS_ACT.map(([k,,ap])=>celda(f,k,ap.includes(f.r))).join("")}<td>${f.primero?`<label class="okchk ${actualizado(f.c,S.m)?"v":"r"}"><input type="checkbox" data-act2="${esc(f.c.id)}||_act"${actualizado(f.c,S.m)?" checked":""}${periodo(f.c.id,S.m).estado==="declarado"?" disabled":""}> ${actualizado(f.c,S.m)?"Actualizado":"Pendiente"}</label>`:""}</td></tr>`).join("")}</tbody></table></div>
+    <tbody>${filas.map(f=>`<tr><td class="emp ${SEM[estAct(f.c,S.m)]}"><b>${esc(f.c.nombre)}</b><br><span class="small muted">${abrev(f.c,f.r)}</span></td>${COLS_ACT.map(([k,,ap])=>celda(f,k,ap.includes(f.r))).join("")}<td>${f.primero?`<label class="okchk ${actualizado(f.c,S.m)?"v":"r"}"><input type="checkbox" data-act2="${esc(f.c.id)}||_act"${actualizado(f.c,S.m)?" checked":""}${periodo(f.c.id,S.m).estado==="declarado"?" disabled":""}> ${actualizado(f.c,S.m)?"Actualizado":"Pendiente"}</label>`:""}</td></tr>`).join("")}</tbody></table></div>
     <p class="small muted" style="margin:0">Desliza la tabla hacia los lados para ver todas las columnas. Los meses ya declarados no se pueden modificar.</p>
     <button class="btn primary full btn-save" data-act="guardarAct">${ic("check")} Guardar cambios</button>`
     :`<div class="card empty"><p class="muted">Primero agrega empresas.</p></div>`}`;
@@ -974,11 +1009,11 @@ function saludo(){const h=new Date().getHours();return h<12?"Buenos días":h<19?
 function filtrarDOM(){const q=(S.q||"").trim().toLowerCase();let vis=0;
   document.querySelectorAll(".clist>[data-q]").forEach(el=>{const ok=!q||el.dataset.q.includes(q);el.hidden=!ok;if(ok)vis++});
   const nr=document.getElementById("sinRes");if(nr)nr.hidden=vis>0}
-function tarjetaEmpresa(c,i){const ok=actualizado(c,S.m),on=activo(c);return`<div class="ccard ${on?(ok?"sem-ok":"sem-rojo"):"inact"}"${i?` data-q="${esc(qDe(c))}"`:""}>
+function tarjetaEmpresa(c,i){const st=estAct(c,S.m),on=activo(c);return`<div class="ccard ${on?SEM[st]:"inact"}"${i?` data-q="${esc(qDe(c))}"`:""}>
       <button class="ccard-main" data-act="abrir" data-id="${esc(c.id)}">
         <span class="ccard-top">${regIcon(c)}<b>${esc(c.nombre)}</b><span class="go">${ic("arrow")}</span></span>
         <span class="ccard-sub">${(c.regimenes||[]).map(r=>abrev(c,r)).join(" · ")}${c.email_cliente&&i?" · "+esc(c.email_cliente):""}</span>
-        <span class="ccard-row"><span class="pill ${ok?"ok":"rojo"} sm">${ok?"Actualizado":"Pendiente de actualizar"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(totalMes(c,S.m))}</b></span></span>
+        <span class="ccard-row"><span class="pill ${st==="ok"?"ok":st==="cap"?"cap":"rojo"} sm">${st==="ok"?"Actualizado":st==="cap"?"En captura":"Pendiente de actualizar"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(totalMes(c,S.m))}</b></span></span>
         <span class="ccard-mod">Última modificación: ${ultimaMod(c)}</span>
       </button>
       <div class="ccard-foot"><button class="sw" role="switch" aria-checked="${on}" data-act="toggleActivo" data-id="${esc(c.id)}" aria-label="Situación de ${esc(c.nombre)}"><i></i><span>${on?"Activo":"Inactivo"}</span></button>
@@ -990,9 +1025,9 @@ function listaGrupos(cs){
   let n=0;S.abiertos=S.abiertos||{};
   return`<div class="clist">${[...g.entries()].map(([k,arr])=>{n++;
     if(arr.length===1)return tarjetaEmpresa(arr[0],n);
-    const gr=arr.map(x=>x.grupo).find(Boolean),tit=arr.map(x=>x.titular).find(Boolean),nom=gr||tit||k,pend=arr.filter(c=>activo(c)&&!actualizado(c,S.m)).length;
+    const gr=arr.map(x=>x.grupo).find(Boolean),tit=arr.map(x=>x.titular).find(Boolean),nom=gr||tit||k,pend=arr.filter(c=>activo(c)&&estAct(c,S.m)==="no").length,cap=arr.filter(c=>activo(c)&&estAct(c,S.m)==="cap").length;
     const tot=arr.reduce((t,c)=>t+(activo(c)?totalMes(c,S.m):0),0);
-    return`<details class="grupo ${pend?"sem-rojo":"sem-ok"}"${S.abiertos[k]?" open":""} data-k="${esc(k)}" data-q="${esc(arr.map(qDe).join(" "))}"><summary>
+    return`<details class="grupo ${pend?"sem-rojo":cap?"sem-cap":"sem-ok"}"${S.abiertos[k]?" open":""} data-k="${esc(k)}" data-q="${esc(arr.map(qDe).join(" "))}"><summary>
       <span class="rgi grp" aria-hidden="true">${ic("users")}</span>
       <span class="g-txt"><b>${esc(nom)}</b><span>${arr.length} empresas${gr&&tit?" · "+esc(tit):""}${nom!==k?" · "+esc(k):""}</span>
         <span class="g-row"><span class="pill ${pend?"rojo":"ok"} sm">${pend?pend+" pendiente"+(pend===1?"":"s"):"Todas actualizadas"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(tot)}</b></span></span></span>
@@ -1001,7 +1036,7 @@ function listaGrupos(cs){
 }
 function viewTablero(){
   const cs=clientesOrden(),nombreAdm=S.auth&&S.auth.nombre||"";
-  const pend=cs.filter(c=>activo(c)&&!actualizado(c,S.m)).length;
+  const pend=cs.filter(c=>activo(c)&&estAct(c,S.m)==="no").length;
   return`${quien()}
   <div class="sec-t"><span class="eyebrow">Panel del administrador</span><h2 style="font-size:1.6rem">${saludo()}${(S.auth.perfil&&S.auth.perfil.nombre||nombreAdm)?", "+esc((S.auth.perfil&&S.auth.perfil.nombre||nombreAdm).split(" ")[0]):""}</h2><span class="small muted">${new Date().toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,x=>x.toUpperCase())}</span></div>
   ${S.pend?`<button class="aviso-pend" data-act="campana"><span class="ap-i">${ic("bell")}</span><span class="ap-t"><b>${S.pend===1?"1 cliente nuevo espera activación":S.pend+" clientes nuevos esperan activación"}</b><small>Toca para revisar y activarlo${S.pend===1?"":"s"}</small></span>${ic("arrow")}</button>`:""}
@@ -1014,8 +1049,8 @@ function viewTablero(){
       <p>Una vez concluido el mes, ya no se podrá actualizar o agregar nada.</p>
     </div>
     ${cs.length>=4?`<div class="buscar">${ic("search")}<input id="qCli" type="search" placeholder="Buscar cliente, empresa o correo" value="${esc(S.q||"")}" autocomplete="off" enterkeyhint="search"></div>
-    <div class="fchips">${[["todos","Todos",cs.length],["pend","Pendientes",pend],["ok","Actualizados",cs.filter(c=>activo(c)&&actualizado(c,S.m)).length],["inact","Inactivos",cs.filter(c=>!activo(c)).length]].map(([k,l,n])=>`<button class="fchip" data-act="filtroCli" data-f="${k}" aria-pressed="${(S.filtro||"todos")===k}">${k==="pend"?'<i class="fdot r"></i>':k==="ok"?'<i class="fdot v"></i>':""}${l} <span>${n}</span></button>`).join("")}</div>`:""}
-    ${cs.length?(()=>{const f=S.filtro||"todos",fs=cs.filter(c=>f==="todos"||(f==="pend"?activo(c)&&!actualizado(c,S.m):f==="ok"?activo(c)&&actualizado(c,S.m):!activo(c)));
+    <div class="fchips">${[["todos","Todos",cs.length],["pend","Pendientes",pend],["cap","En captura",cs.filter(c=>activo(c)&&estAct(c,S.m)==="cap").length],["ok","Actualizados",cs.filter(c=>activo(c)&&actualizado(c,S.m)).length],["inact","Inactivos",cs.filter(c=>!activo(c)).length]].map(([k,l,n])=>`<button class="fchip" data-act="filtroCli" data-f="${k}" aria-pressed="${(S.filtro||"todos")===k}">${k==="pend"?'<i class="fdot r"></i>':k==="cap"?'<i class="fdot a"></i>':k==="ok"?'<i class="fdot v"></i>':""}${l} <span>${n}</span></button>`).join("")}</div>`:""}
+    ${cs.length?(()=>{const f=S.filtro||"todos",fs=cs.filter(c=>f==="todos"||(f==="pend"?activo(c)&&estAct(c,S.m)==="no":f==="cap"?activo(c)&&estAct(c,S.m)==="cap":f==="ok"?activo(c)&&actualizado(c,S.m):!activo(c)));
       return fs.length?listaGrupos(fs)+`<div class="card empty" id="sinRes" hidden><p class="muted">No encontré clientes con esa búsqueda.</p></div>`:`<div class="card empty"><p class="muted">No hay empresas en este filtro.</p></div>`})()
     :`<div class="card empty"><p class="muted">Todavía no hay clientes. Toca “Registrar una nueva empresa”.</p>${MODO_DEMO?`<button class="btn ghost" data-act="ejemplo">Cargar clientes de ejemplo</button>`:""}</div>`}
   </section>
@@ -1029,7 +1064,7 @@ function viewTablero(){
     </div>
   </section>`;
 }
-const precierreTag=(c,m)=>actualizado(c,m)?`<span class="pill ok">Precierre actualizado</span>`:`<span class="pill rojo">Precierre pendiente por actualizar</span>`;
+const precierreTag=(c,m)=>{const st=estAct(c,m);return st==="ok"?`<span class="pill ok">Precierre actualizado</span>`:st==="cap"?`<span class="pill cap">Precierre en captura</span>`:`<span class="pill rojo">Precierre pendiente por actualizar</span>`};
 const LEYENDA_ACT=`<p class="small muted" style="margin:0">LOS PRECIERRES SE ACTUALIZAN UNA VEZ DECLARADO EL MES ANTERIOR.</p>`;
 function limiteCard(c,m){
   const L=limiteResico(c,m);if(!L)return"";
@@ -1225,7 +1260,7 @@ function viewClienteAdmin(){
   <div class="sec-t" style="gap:8px">
     <div class="row between" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><h2 style="font-size:1.5rem;overflow-wrap:anywhere">${esc(c.nombre)}</h2>${estadoChip(p.estado)}</div>
     <span class="small muted">${c.grupo?esc(c.grupo)+" · ":""}${c.titular?esc(c.titular)+" · ":""}${(c.regimenes||[]).map(x=>abrev(c,x)).join(" · ")}${f.aut?" · retiene 4 % de IVA":""}${c.rfc?" · "+esc(c.rfc):""} · ${c.email_cliente?esc(c.email_cliente):"sin correo"}${activo(c)?"":" · inactivo"}</span>
-    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">${precierreTag(c,S.m)}<span class="small muted">${uc?"Última captura: "+uc:"Sin capturas todavía"}</span></div>${LEYENDA_ACT}
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">${precierreTag(c,S.m)}<span class="small muted">${uc?"Última captura: "+uc:"Sin capturas todavía"}</span></div>${LEYENDA_ACT}${p.estado==="declarado"?"":estAct(c,S.m)==="ok"?`<button class="btn sm ghost" data-act="marcarAct" data-v="cap" style="align-self:flex-start">Regresar a “En captura”</button>`:`<button class="btn sm" data-act="marcarAct" data-v="ok" style="align-self:flex-start">${ic("check")} Marcar precierre como actualizado</button><span class="small muted" style="margin-top:-4px">Úsalo después de declarar, cuando ya pusiste las cifras reales.</span>`}
   </div>
   <div class="qa">
     <button data-act="verCliente"><i>${ic("eye")}</i><span>Ver como cliente</span></button>
@@ -1371,7 +1406,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.81"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.82"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1385,7 +1420,7 @@ function rastro(ev,props){try{const p=PH();if(p)p.capture(ev,Object.assign({rol:
 let PH_ID=null;
 function phIdentificar(){try{const p=PH();if(!p||!S.auth||!S.auth.email)return;if(PH_ID===S.auth.email)return;PH_ID=S.auth.email;p.identify(S.auth.email,{email:S.auth.email,rol:esAdmin()?"admin":"cliente"});rastro("sesion_iniciada")}catch(e){}}
 function render(){
-  phIdentificar();
+  phIdentificar();programarAutoArrastre();
   MEMO={};
   const v=S.sec==="contacto"?viewContacto():viewTrabajo();
   $("#app").classList.remove("enter");
@@ -1635,7 +1670,7 @@ function hojaPrecierre(c,reg,m){
   info("RÉGIMEN",REGS[reg].n.toUpperCase()+(reg==="601"?" · "+(c.actividad||"Empresarial").toUpperCase():""));
   if(reg==="601")info("COEFICIENTE DE UTILIDAD",num(c.coef).toFixed(4));
   info("FECHA DEL REPORTE",fechaLarga());
-  H.set(R,0,"ESTATUS","etqGris");H.set(R,1,ok?"PRECIERRE ACTUALIZADO":"PRECIERRE PENDIENTE POR ACTUALIZAR",ok?"verde":"naranja");fila(R,2,Math.min(last,fm+1),ok?"verde":"naranja");H.merge(R,1,R,Math.min(last,fm+1));H.h[R]=18;R+=2;
+  H.set(R,0,"ESTATUS","etqGris");H.set(R,1,ok?"PRECIERRE ACTUALIZADO":estAct(c,m)==="cap"?"PRECIERRE EN CAPTURA":"PRECIERRE PENDIENTE POR ACTUALIZAR",ok?"verde":"naranja");fila(R,2,Math.min(last,fm+1),ok?"verde":"naranja");H.merge(R,1,R,Math.min(last,fm+1));H.h[R]=18;R+=2;
   // Resumen
   const vEnd=Math.min(last,fm+1);
   barra(R,"RESUMEN DEL MES",vEnd);R++;
@@ -1705,7 +1740,7 @@ function xlsTablero(){
   const T=[0,0,0,0];
   clientesOrden().forEach((c,i)=>{const v=vals(c,S.m),ok=actualizado(c,S.m),R=6+i;
     [i+1,c.nombre,c.email_cliente||"",activo(c)?"ACTIVO":"INACTIVO",(c.regimenes||[]).map(r=>abrev(c,r)).join(" / "),ultimaMod(c)].forEach((val,k)=>H.set(R,k,k===0?String(val):val,"celda"));
-    H.set(R,6,ok?"ACTUALIZADO":"PENDIENTE DE ACTUALIZAR",ok?"verde":"naranja");
+    H.set(R,6,ok?"ACTUALIZADO":estAct(c,S.m)==="cap"?"EN CAPTURA":"PENDIENTE DE ACTUALIZAR",ok?"verde":"naranja");
     [v.isr,Math.max(0,v.iva),v.ret,v.total].forEach((val,k)=>{H.set(R,7+k,r2(val),k===3?"dineroTot":"dinero");if(activo(c))T[k]+=val})});
   const R=6+clientesOrden().length;H.set(R,0,"","etiq");H.set(R,1,"TOTAL (ACTIVOS)","etiq");for(let k=2;k<7;k++)H.set(R,k,"","etiq");T.forEach((val,k)=>H.set(R,7+k,r2(val),"dineroTot"));
   descargar(("PANEL-"+MESES[S.m-1]+"-"+YEAR).toUpperCase()+".xlsx",XL.libro([H]));
@@ -1732,7 +1767,7 @@ function precierreHTML(c,m){
       <header class="ph"><div class="ph-l"><img src="logo.png" alt="" class="plogo"><div><span class="pey">Precierre</span><h1>${esc(c.nombre)}</h1></div></div>
         <div class="pmes"><span>Mes</span><b>${MESES[m-1]} ${YEAR}</b></div></header>
       <div class="pinfo"><span><i>Régimen</i>${esc(REGS[reg].n)}${reg==="601"?" · "+esc(c.actividad||"Empresarial"):""}</span>${reg==="601"?`<span><i>Coeficiente</i>${num(c.coef).toFixed(4)}</span>`:""}<span><i>Fecha del reporte</i>${fechaLarga()}</span>
-        <span class="ptag ${ok?"ok":"no"}">${ok?"Precierre actualizado":"Precierre pendiente por actualizar"}</span></div>
+        <span class="ptag ${ok?"ok":"no"}">${ok?"Precierre actualizado":estAct(c,m)==="cap"?"Precierre en captura":"Precierre pendiente por actualizar"}</span></div>
       <div class="pkpi">${kp.map(([l,val])=>`<div><span>${l}</span><b>${money(val)}</b></div>`).join("")}<div class="tt"><span>Total estimado</span><b>${money(v.total)}</b></div></div>
       <h2>Ingresos del mes <small>${I.length} registro${I.length===1?"":"s"}</small></h2>
       <table class="mov"><thead>${theadI}</thead><tbody>${fi}${I.length?tot(CP.ing,ti):""}</tbody></table>
@@ -1882,6 +1917,12 @@ const act={
     try{await API.ponerAcceso(d.e,"cliente");toast("Ya no es administrador",3000);await cargarCuentas()}catch(e){toast(errTxt(e),5000)}},
   cerrarSheet(){closeSheet()},
   uTab(d){S.uTab=d.t;render()},
+  async marcarAct(d){
+    const c=S.clientes[S.cid];if(!c)return;const p=clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};
+    p.ajustes._act=d.v==="ok"?true:"captura";p.ajustes._mod=hoyISO();
+    try{const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s2||p;toast(d.v==="ok"?"Precierre marcado como actualizado":"Regresó a “En captura”")}catch(e){toast(errTxt(e),5000)}
+    render();
+  },
   async arrastrarTodo(){
     if(S.m<=1)return;const ant=MESES[S.m-2].toLowerCase(),act=MESES[S.m-1].toLowerCase();
     if(!confirm(`Se van a calcular los acumulados de ${act} con lo de ${ant} (ingresos, deducciones, pagos provisionales, retenciones y saldo a favor de IVA) en todas las empresas.\n\nLo que ya esté capturado en ${act} se reemplaza. Los meses declarados no se tocan.\n\n¿Continuar?`))return;
@@ -1931,7 +1972,7 @@ const act={
       if(periodo(c.id,mes).estado==="declarado"){sk++;continue}const reg=regDe(c),ap=k=>(COLS_ACT.find(x=>x[0]===k)||[,,[]])[2].includes(reg);
       const p=clone(periodo(c.id,mes));p.ajustes=p.ajustes||{};p.ajustes[reg]=p.ajustes[reg]||{};
       for(const[k,v]of Object.entries(f.o)){if(!ap(k))continue;if(k==="iva_favor_ant")p.ajustes.iva_favor_ant=v;else p.ajustes[reg][k]=v;n++}
-      p.ajustes._mod=hoyISO();p.ajustes._act=true;const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,mes)]=s2||p;e++}}
+      p.ajustes._mod=hoyISO();marcaCap(p.ajustes);const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,mes)]=s2||p;e++}}
     catch(er){toast(errTxt(er),6000)}
     S.actImp=null;$("#sheet").hidden=true;S.m=mes;MEMO={};render();toast(`✓ ${n} dato${n===1?"":"s"} cargado${n===1?"":"s"} en ${e} empresa${e===1?"":"s"}${sk?` (${sk} con mes declarado se omitieron)`:""}`,5000)},
   async guardarDespacho(d,ev){
@@ -1949,7 +1990,7 @@ const act={
       else if(x.tipo==="act"&&esAdmin()){const reg=x.reg&&(c.regimenes||[]).includes(x.reg)?x.reg:regDe(c);
         for(const[mm,o]of Object.entries(x.porMes)){const m=+mm;if(periodo(c.id,m).estado==="declarado")continue;const p=clone(periodo(c.id,m));p.ajustes=p.ajustes||{};p.ajustes[reg]=p.ajustes[reg]||{};
           for(const[k,v]of Object.entries(o)){if(k==="iva_favor_ant")p.ajustes.iva_favor_ant=v;else p.ajustes[reg][k]=v;na++}
-          p.ajustes._mod=hoyISO();p.ajustes._act=true;const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,m)]=s2||p}}
+          p.ajustes._mod=hoyISO();marcaCap(p.ajustes);const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,m)]=s2||p}}
       else if(x.tipo==="iva"&&esAdmin()){const reg=regDe(c);
         const L=[["ing16","ingreso","Ingresos cobrados al 16%","16",16],["ing0","ingreso","Ingresos cobrados al 0%","0",0],["ingEx","ingreso","Ingresos cobrados exentos","exento",0],["descI","ingreso","Descuentos / bonificaciones","16",16,-1],
           ["gas16","gasto","Gastos pagados al 16%","16",16],["gas8","gasto","Gastos pagados al 8%","manual",8],["gas0","gasto","Gastos pagados al 0%","0",0],["gasEx","gasto","Gastos exentos","exento",0],["descG","gasto","Descuentos / bonificaciones","16",16,-1]];
@@ -2007,7 +2048,7 @@ const act={
       porEmp.set(c.id,p)}
     if(!celdas){toast("El archivo no traía cantidades para cargar.",5000);return}
     if(!confirm(`Se van a cargar ${celdas} dato${celdas===1?"":"s"} en ${porEmp.size} empresa${porEmp.size===1?"":"s"} para ${MESES[S.m-1].toLowerCase()} ${YEAR}.${omit?`\n(${omit} fila${omit===1?"":"s"} se omiten: empresa no encontrada o mes declarado)`:""}\n\n¿Continuar?`))return;
-    try{for(const[cid,p]of porEmp){p.ajustes._mod=hoyISO();p.ajustes._act=true;const s2=await API.setPeriodo(p);S.periodos[pkey(cid,S.m)]=s2||p}
+    try{for(const[cid,p]of porEmp){p.ajustes._mod=hoyISO();marcaCap(p.ajustes);const s2=await API.setPeriodo(p);S.periodos[pkey(cid,S.m)]=s2||p}
       MEMO={};render();toast(`✓ Actualización cargada: ${porEmp.size} empresa${porEmp.size===1?"":"s"}`,4000)}catch(er){toast(errTxt(er),6000)}
   })},
   plantillaTar(){
@@ -2224,18 +2265,19 @@ document.addEventListener("change",async e=>{
         if(key==="coef"&&mm>=defM){const nc=clone(c);nc.coef=val;const s2=await API.saveCliente(nc);S.clientes[cid]=normCliente(Object.assign({},nc,s2||{}))}
         const p=clone(periodo(cid,mm));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();
         if(key==="_act"){p.ajustes._act=!!val;const s2=await API.setPeriodo(p);S.periodos[pkey(cid,mm)]=s2||p;continue}
-        p.ajustes._act=true;
+        marcaCap(p.ajustes);marcaManual(p.ajustes,key==="iva_favor_ant"?"":reg,key);
         if(key==="iva_favor_ant")p.ajustes.iva_favor_ant=val;else{p.ajustes[reg]=p.ajustes[reg]||{};p.ajustes[reg][key]=val}
         const s2=await API.setPeriodo(p);S.periodos[pkey(cid,mm)]=s2||p;
       }
       toast("Guardado");
-      if(t.dataset.act2&&t.type!=="checkbox"){const cid=t.dataset.act2.split("|")[0];document.querySelectorAll('.okchk input').forEach(cb=>{if(cb.dataset.act2.split("|")[0]===cid){cb.checked=true;cb.parentNode.lastChild.textContent=" Actualizado"}})}
+      
     }catch(er){toast(errTxt(er),5000);S.errGuardar=true}finally{S.guardando--}
     if(t.dataset.change==="mesesPF"||t.type==="checkbox"){const y=scrollY;render();scrollTo(0,y)}
     return;
   }
   if(t.dataset.aj){
-    const c=S.clientes[S.cid],[reg,key]=t.dataset.aj.split("|"),p=clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();p.ajustes._act=true;
+    const c=S.clientes[S.cid],[reg,key]=t.dataset.aj.split("|"),p=clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();marcaCap(p.ajustes);
+    marcaManual(p.ajustes,reg,key);
     if(reg){p.ajustes[reg]=p.ajustes[reg]||{};p.ajustes[reg][key]=num(t.value)}else p.ajustes[key]=num(t.value);
     try{const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s2||p;toast("Guardado")}catch(er){toast(errTxt(er),5000)}
     const y=scrollY;render();scrollTo(0,y);return;
