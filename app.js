@@ -741,7 +741,7 @@ function leerCierre(R){
   const ing=hall.ing??hall.ingPF,ded=hall.ded??hall.dedPF;if(ing===undefined)return null;
   let ptu=hall.ptu??0;if(hall.ptu===undefined&&ded!==undefined&&hall.base!==undefined){const d=ing-ded-hall.base;if(d>0.5)ptu=Math.round(d*100)/100}
   const pp=hall.pp??0,neto=hall.neto!==undefined?hall.neto:(hall.isr!==undefined?hall.isr-pp:0);
-  const o={ing_ant:Math.round(ing*100)/100,ptu,perdidas:hall.perd??0,isr_ret_ant:hall.ret??0};if(hall.pp!==undefined||hall.neto!==undefined)o.pagos_ant=Math.round(pp+Math.max(0,neto));
+  const o={ing_ant:Math.round(ing*100)/100,ptu,perdidas:hall.perd??0,isr_ret_ant:hall.ret??0};if(hall.isr!==undefined&&(hall.pp!==undefined||hall.isr>0))o.pagos_ant=Math.round(Math.max(pp,hall.isr));else if(hall.pp!==undefined||hall.neto!==undefined)o.pagos_ant=Math.round(pp+Math.max(0,neto));
   if(ded!==undefined)o.gas_ant=Math.round(ded*100)/100;
   return{o,iva:hall.iva};
 }
@@ -888,13 +888,13 @@ function arrastre(c,reg,m){
   if(m<=1)return null;const pm=m-1,A=k=>aj(c.id,pm,reg,k),o={};
   if(reg==="601"){
     o.ing_ant=A("ing_ant")+suma(c.id,reg,pm,pm,"elab").base+A("otros_ing");
-    o.pagos_ant=A("pagos_ant")+calcISR(c,reg,pm).pago;
+    o.pagos_ant=Math.max(A("pagos_ant"),Math.round(calcISR(c,reg,pm).isr));  // regla del despacho: pasa el mayor entre ISR determinado y pagos provisionales anteriores
     o.isr_ret_ant=A("isr_ret_ant")+suma(c.id,reg,pm,pm,"cobr").isrRet;
     o.ptu=A("ptu");o.perdidas=A("perdidas");
   }else if(reg==="626"||reg==="612"){
     o.ing_ant=A("ing_ant")+suma(c.id,reg,pm,pm,"cobr").base+A("otros_ing");
     o.gas_ant=A("gas_ant")+suma(c.id,reg,pm,pm,"gded").base+A("otras_ded")+A("depreciacion");
-    o.pagos_ant=A("pagos_ant")+calcISR(c,reg,pm).pago;
+    o.pagos_ant=Math.max(A("pagos_ant"),Math.round(calcISR(c,reg,pm).isr));  // regla del despacho: pasa el mayor entre ISR determinado y pagos provisionales anteriores
     o.isr_ret_ant=A("isr_ret_ant")+suma(c.id,reg,pm,pm,"cobr").isrRet;
     o.depreciacion=A("depreciacion");o.ptu=A("ptu");o.perdidas=A("perdidas");
   }else if(reg==="606"){o.depreciacion=A("depreciacion");o.ptu=A("ptu");o.perdidas=A("perdidas")}
@@ -1442,7 +1442,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.84"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.85"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
