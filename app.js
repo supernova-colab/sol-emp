@@ -723,6 +723,28 @@ function empPorNombre(nombre,reg,lista){
   return bp>=0.5?best:(L.length===1?L[0]:null)}
 function fechaCelda(v){if(typeof v==="number"&&v>36000&&v<60000){const d=new Date(Math.round((v-25569)*86400000));return d.toISOString().slice(0,10)}
   const m=String(v??"").match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);if(m){const y=m[3].length===2?"20"+m[3]:m[3];if(+m[2]>=1&&+m[2]<=12)return`${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`}return null}
+/* Lee el bloque "Cálculo de ISR" del precierre (todos los formatos del despacho) y saca lo que pasa al mes siguiente */
+function leerCierre(R){
+  const hall={},ult={};const L=(re,k,ultimo)=>({re,k,ultimo});
+  const REG=[L(/^(igual: )?total (de )?ingresos( acumulables)?$|^ingresos ac\.? totales$/,"ing"),L(/^ingresos acum\.?$/,"ingPF",true),
+    L(/^(igual: )?total (de )?deducciones acumuladas$|^deducciones ac\.? totales$/,"ded"),L(/^deducc\.? acum\.?$/,"dedPF",true),
+    L(/^(menos: )?p\.? ?t\.? ?u\.?( acumulada)?$/,"ptu"),L(/^(menos: )?perdidas fiscales$/,"perd"),L(/^isr retenido (acumulado|o rendim\.? acum\.?)$/,"ret"),
+    L(/^(menos: )?pagos provisionales de p\.? ?anter\.?$|^menos pp ant\.?$|^isr a cargo meses anteriores$/,"pp"),
+    L(/^isr neto a pagar$|^isr por pagar$|^isr neto$/,"neto"),L(/^isr determi?n?a?do$|^isr$/,"isr"),L(/^base( del pago provisional)?$/,"base")];
+  const n=Math.min(R.length,1400);
+  for(let i=0;i<n;i++){const r=R[i]||[];
+    for(let j=0;j<Math.min(r.length,45);j++){const t=normT(r[j]);if(!t||t.length<3||numX(r[j])!==null)continue;
+      if(t==="iva a favor"&&hall.iva===undefined){let v=null;for(let q=j+1;q<j+5&&v===null;q++)v=numX(r[q]);if(v===null)v=numX((R[i+1]||[])[j]);if(v!==null)hall.iva=Math.abs(v);continue}
+      const m=REG.find(x=>x.re.test(t));if(!m)continue;
+      let v=null;for(let q=j+1;q<Math.min(r.length,j+6)&&v===null;q++)v=numX(r[q]);
+      if(v===null)continue;if(m.ultimo||hall[m.k]===undefined)hall[m.k]=v}}
+  const ing=hall.ing??hall.ingPF,ded=hall.ded??hall.dedPF;if(ing===undefined)return null;
+  let ptu=hall.ptu??0;if(hall.ptu===undefined&&ded!==undefined&&hall.base!==undefined){const d=ing-ded-hall.base;if(d>0.5)ptu=Math.round(d*100)/100}
+  const pp=hall.pp??0,neto=hall.neto!==undefined?hall.neto:(hall.isr!==undefined?hall.isr-pp:0);
+  const o={ing_ant:Math.round(ing*100)/100,ptu,perdidas:hall.perd??0,isr_ret_ant:hall.ret??0};if(hall.pp!==undefined||hall.neto!==undefined)o.pagos_ant=Math.round(pp+Math.max(0,neto));
+  if(ded!==undefined)o.gas_ant=Math.round(ded*100)/100;
+  return{o,iva:hall.iva};
+}
 function leerPrecierreHoja(h){
   const R=h.rows;let hr=-1;
   for(let i=0;i<Math.min(R.length,40);i++)if((R[i]||[]).some(v=>normT(v)==="facturas elaboradas")){hr=i;break}
@@ -754,7 +776,7 @@ function leerPrecierreHoja(h){
         iva_ret:gRI>=0?numX(r[gRI]):null,isr_ret:gRS>=0?numX(r[gRS]):null,fechaDoc:fe,rfc:"",pagada:true})}
   }
   if(!movs.length)return null;
-  return{tipo:"mov",hoja:h.name,nombre:nom,reg,mes:mm.mes||null,anio:mm.anio||null,movs};
+  return{tipo:"mov",hoja:h.name,nombre:nom,reg,mes:mm.mes||null,anio:mm.anio||null,movs,cierre:leerCierre(R)};
 }
 function leerActHoja(h){
   const R=h.rows;let hm=-1,cols={};
@@ -785,7 +807,15 @@ function detectarDespacho(libro){
   const out=[];
   for(const h of libro){const p=leerPrecierreHoja(h);if(p){out.push(p);continue}
     const a=leerActHoja(h);if(a&&a.n){out.push(a);continue}
-    const v=leerIvaHoja(h);if(v)out.push(v)}
+    const v=leerIvaHoja(h);if(v){out.push(v);continue}
+    // Formatos sin facturas reconocibles (PF, RESICO…): al menos se toman los totales del cálculo
+    const ci=leerCierre(h.rows);if(ci&&ci.o.ing_ant>0){const mm=mesDeTexto(h.rows,h.name),R=h.rows,t=R.slice(0,6).flat().join(" ");
+      out.push({tipo:"mov",hoja:h.name,nombre:nombreHoja(R),reg:regHint(h.name)||regHint(t)||null,mes:mm.mes||null,anio:mm.anio||null,movs:[],cierre:ci,soloCierre:true})}}
+  // Libros con una hoja por mes (MES(1)…MES(12)): solo se ofrece la hoja del mes que se está viendo (o la última con datos antes de ese mes)
+  const porMes=out.filter(x=>x.tipo==="mov"&&/^mes\s*\(/i.test(String(x.hoja).trim()));
+  if(porMes.length>1){const meta=S.m;const conDatos=porMes.filter(x=>x.mes&&x.mes<=meta&&(x.movs.length||x.cierre));
+    const elegido=conDatos.find(x=>x.mes===meta)||conDatos.sort((a,b)=>b.mes-a.mes)[0];
+    return out.filter(x=>!porMes.includes(x)||x===elegido)}
   return out;
 }
 
@@ -808,6 +838,8 @@ function mostrarDespacho(bl,archivo){
         <div class="dsp-f"><label class="field"><span>Empresa</span>${adm?selE(i,x.empId):`<b>${esc(S.clientes[x.empId].nombre)}</b>`}</label><label class="field"><span>Mes</span>${selM(i,x.mes)}</label></div>
         <div class="imp-res">${I.length?`<div><span>Ingresos</span><b>${I.length}</b><small>${money(t(I))} sin IVA</small></div>`:""}${G.length?`<div><span>Gastos</span><b>${G.length}</b><small>${money(t(G))} sin IVA</small></div>`:""}</div>
         ${x.nAnt?`<p class="note small" style="background:#E8EDF8;color:#2F4680;margin:0">${x.nAnt===1?"1 factura es":x.nAnt+" facturas son"} de <b>fecha anterior</b>: se ${x.nAnt===1?"marca":"marcan"} como cobro de mes anterior.</p>`:""}
+        ${x.soloCierre?`<p class="small muted" style="margin:0">De este formato se toman los <b>totales del cálculo</b>; las facturas se siguen capturando en la app.</p>`:""}
+        ${adm&&x.cierre?`<label class="dsp-ac"><input type="checkbox" id="dsp_ac_${i}" checked><span><b>Pasar acumulados al mes siguiente</b><small>Ingresos ${money(x.cierre.o.ing_ant)}${x.cierre.o.gas_ant!==undefined?" · Deducciones "+money(x.cierre.o.gas_ant):""}${x.cierre.o.pagos_ant!==undefined?" · Pagos provisionales "+money(x.cierre.o.pagos_ant):""}${x.cierre.o.ptu?" · PTU "+money(x.cierre.o.ptu):""}${x.cierre.iva?" · IVA a favor "+money(x.cierre.iva):""} → se carga en ${x.mes&&x.mes<12?MESES[x.mes].toLowerCase():"el mes siguiente"}</small></span></label>`:""}
         <details class="dsp-d"><summary>Ver facturas</summary><div class="imp-list">${x.movs.slice(0,60).map(f=>`<div class="imp-r"><span class="pill sm ${f.tipo==="ingreso"?"ok":"gas"}">${f.tipo==="ingreso"?"Ingreso":"Gasto"}</span><span class="imp-c"><b>${esc(f.concepto)}</b><small>${f.tipo==="ingreso"?({C:"Contado",I:"Crédito (no pagado)",MA:"Cobro de mes anterior"}[f.estatus]):"Pagado"}${f.fechaDoc?" · "+fechaCorta(f.fechaDoc):""}${f.iva_ret?" · con retención":""}</small></span><b>${money(f.subtotal+f.iva)}</b></div>`).join("")}</div></details></div>`}
     if(x.tipo==="act"){const ms=Object.keys(x.porMes).map(Number).sort((a,b)=>a-b);
       return`<div class="dsp"><label class="dsp-h"><input type="checkbox" id="dsp_on_${i}" checked><span class="dsp-t"><b>Actualización (celdas amarillas)</b><small>Hoja “${esc(x.hoja)}”${x.nombre?" · "+esc(x.nombre):""}</small></span></label>
@@ -1410,7 +1442,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.83"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.84"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1998,7 +2030,13 @@ const act={
           let ivr=f.iva_ret,isr=f.isr_ret;if(ing&&ivr===null&&isr===null&&f.estatus!=="I"){const r=retDe(c,f.subtotal,f.estatus);ivr=r.iva;isr=r.isr}
           const m={cliente_id:c.id,anio:YEAR,mes,fecha:f.fechaDoc&&!ant?f.fechaDoc:dia(mes),tipo:f.tipo,regimen:reg,concepto:f.concepto,rfc:"",estatus:ing?(ant?"MA":f.estatus):null,subtotal:f.subtotal,iva:f.iva,
             iva_ret:ivr||0,isr_ret:isr||0,tasa_iva:f.tasa,ref_id:null,deducible:ing?true:f.pagada,capturado_por:esAdmin()?"admin":"cliente",nota:ant?"Factura del "+fechaCorta(f.fechaDoc):"Subido del precierre de Excel"};
-          const s2=await API.saveMov(m,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k=>s2[k]=+s2[k]);S.movs[s2.id]=Object.assign({},m,s2);nm++}}
+          const s2=await API.saveMov(m,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k=>s2[k]=+s2[k]);S.movs[s2.id]=Object.assign({},m,s2);nm++}
+        const ac=$("#dsp_ac_"+i);
+        if(esAdmin()&&x.cierre&&ac&&ac.checked&&mes<12&&periodo(c.id,mes+1).estado!=="declarado"){
+          const p=clone(periodo(c.id,mes+1));p.ajustes=p.ajustes||{};p.ajustes[reg]=p.ajustes[reg]||{};
+          for(const[k,v]of Object.entries(x.cierre.o)){if(k==="gas_ant"&&!["612","626","626F"].includes(reg))continue;p.ajustes[reg][k]=v;marcaManual(p.ajustes,reg,k);na++}
+          if(x.cierre.iva!=null){p.ajustes.iva_favor_ant=Math.round(x.cierre.iva*100)/100;marcaManual(p.ajustes,"","iva_favor_ant")}
+          p.ajustes._mod=hoyISO();marcaCap(p.ajustes);const s3=await API.setPeriodo(p);S.periodos[pkey(c.id,mes+1)]=s3||p}}
       else if(x.tipo==="act"&&esAdmin()){const reg=x.reg&&(c.regimenes||[]).includes(x.reg)?x.reg:regDe(c);
         for(const[mm,o]of Object.entries(x.porMes)){const m=+mm;if(periodo(c.id,m).estado==="declarado")continue;const p=clone(periodo(c.id,m));p.ajustes=p.ajustes||{};p.ajustes[reg]=p.ajustes[reg]||{};
           for(const[k,v]of Object.entries(o)){if(k==="iva_favor_ant")p.ajustes.iva_favor_ant=v;else p.ajustes[reg][k]=v;na++}
