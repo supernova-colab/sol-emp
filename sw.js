@@ -3,9 +3,9 @@
 // - Librerías y letras de internet (llevan versión en su dirección): se guardan y se usan desde el teléfono.
 // - Imágenes de la app: se muestran al instante desde lo guardado y se actualizan por detrás.
 // - La base de datos (Supabase) nunca se guarda aquí: siempre va directo a internet.
-const CACHE="sol-emp-v82";
+const CACHE="sol-emp-v83";
 const LIBS=["cdn.jsdelivr.net","unpkg.com","cdnjs.cloudflare.com","fonts.googleapis.com","fonts.gstatic.com"];
-self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(["./","./index.html","./app.js?v=82","./splash-sw.png","./splash-dk.png","./splash-em.png","./manifest.webmanifest","./icon-192.png","./logo.png","./monigote.png?v=2"].map(u=>new Request(u,{cache:"reload"})))));self.skipWaiting()});
+self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(["./","./index.html","./app.js?v=83","./splash-sw.png","./splash-dk.png","./splash-em.png","./manifest.webmanifest","./icon-192.png","./logo.png","./monigote.png?v=2"].map(u=>new Request(u,{cache:"reload"})))));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k!=="sol-emp-libs").map(k=>caches.delete(k)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{
   if(e.request.method!=="GET")return;

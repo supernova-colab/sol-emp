@@ -22,7 +22,11 @@ const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const num=v=>{const n=parseFloat(String(v??"").replace(/,/g,""));return isFinite(n)?n:0};
 const clone=o=>JSON.parse(JSON.stringify(o));
 let toastT;
-function toast(msg,ms=2800){const t=$("#toast");t.textContent=msg;t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),ms)}
+function toast(msg,ms=2800){const t=$("#toast");t.textContent=msg;t.classList.remove("act");t.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on"),ms)}
+/* Deshacer: guarda la cifra anterior de cada cambio en cálculo/actualización para poder regresarla */
+let HIST=[];
+function guardarHist(cid,mm,reg,key,prev){if(prev===undefined)return;HIST.push({cid,mm,reg,key,prev});if(HIST.length>50)HIST.shift()}
+function toastDeshacer(msg){const t=$("#toast");t.innerHTML=`<span>${esc(msg)}</span><button type="button" data-act="deshacer">↶ Deshacer</button>`;t.classList.add("on","act");clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove("on","act"),6000)}
 
 /* ================= Tablas fiscales (el administrador las actualiza en "Tablas y tarifas") ================= */
 const MINY=2026; // primer año con datos en la app
@@ -1260,7 +1264,7 @@ function viewClienteAdmin(){
   <div class="sec-t" style="gap:8px">
     <div class="row between" style="gap:10px;flex-wrap:wrap;align-items:flex-start"><h2 style="font-size:1.5rem;overflow-wrap:anywhere">${esc(c.nombre)}</h2>${estadoChip(p.estado)}</div>
     <span class="small muted">${c.grupo?esc(c.grupo)+" · ":""}${c.titular?esc(c.titular)+" · ":""}${(c.regimenes||[]).map(x=>abrev(c,x)).join(" · ")}${f.aut?" · retiene 4 % de IVA":""}${c.rfc?" · "+esc(c.rfc):""} · ${c.email_cliente?esc(c.email_cliente):"sin correo"}${activo(c)?"":" · inactivo"}</span>
-    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">${precierreTag(c,S.m)}<span class="small muted">${uc?"Última captura: "+uc:"Sin capturas todavía"}</span></div>${LEYENDA_ACT}${p.estado==="declarado"?"":estAct(c,S.m)==="ok"?`<button class="btn sm ghost" data-act="marcarAct" data-v="cap" style="align-self:flex-start">Regresar a “En captura”</button>`:`<button class="btn sm" data-act="marcarAct" data-v="ok" style="align-self:flex-start">${ic("check")} Marcar precierre como actualizado</button><span class="small muted" style="margin-top:-4px">Úsalo después de declarar, cuando ya pusiste las cifras reales.</span>`}
+    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center">${precierreTag(c,S.m)}<span class="small muted">${uc?"Última captura: "+uc:"Sin capturas todavía"}</span>${HIST.some(h=>h.cid===c.id)?`<button class="btn sm ghost" data-act="deshacer" title="Ctrl + Z">↶ Deshacer último cambio</button>`:""}</div>${LEYENDA_ACT}${p.estado==="declarado"?"":estAct(c,S.m)==="ok"?`<button class="btn sm ghost" data-act="marcarAct" data-v="cap" style="align-self:flex-start">Regresar a “En captura”</button>`:`<button class="btn sm" data-act="marcarAct" data-v="ok" style="align-self:flex-start">${ic("check")} Marcar precierre como actualizado</button><span class="small muted" style="margin-top:-4px">Úsalo después de declarar, cuando ya pusiste las cifras reales.</span>`}
   </div>
   <div class="qa">
     <button data-act="verCliente"><i>${ic("eye")}</i><span>Ver como cliente</span></button>
@@ -1406,7 +1410,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.82"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.83"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1917,6 +1921,14 @@ const act={
     try{await API.ponerAcceso(d.e,"cliente");toast("Ya no es administrador",3000);await cargarCuentas()}catch(e){toast(errTxt(e),5000)}},
   cerrarSheet(){closeSheet()},
   uTab(d){S.uTab=d.t;render()},
+  async deshacer(){
+    const h=HIST.pop();if(!h){toast("No hay nada que deshacer");return}
+    const p=clone(periodo(h.cid,h.mm));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();marcaManual(p.ajustes,h.reg,h.key);
+    if(h.reg){p.ajustes[h.reg]=p.ajustes[h.reg]||{};p.ajustes[h.reg][h.key]=h.prev}else p.ajustes[h.key]=h.prev;
+    try{const s2=await API.setPeriodo(p);S.periodos[pkey(h.cid,h.mm)]=s2||p;MEMO={};
+      const c=S.clientes[h.cid];toast("Se regresó a "+money(h.prev)+(c&&h.cid!==S.cid?" · "+c.nombre:""),4000)}catch(e){HIST.push(h);toast(errTxt(e),5000);return}
+    const y=scrollY;render();scrollTo(0,y);
+  },
   async marcarAct(d){
     const c=S.clientes[S.cid];if(!c)return;const p=clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};
     p.ajustes._act=d.v==="ok"?true:"captura";p.ajustes._mod=hoyISO();
@@ -2227,7 +2239,8 @@ document.addEventListener("click",e=>{
   if(e.target.id==="sheet")closeSheet();
 });
 addEventListener("scroll",()=>document.body.classList.toggle("scrolled",scrollY>260),{passive:true});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#sheet").hidden)closeSheet()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!$("#sheet").hidden)closeSheet();
+  if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&(e.key==="z"||e.key==="Z")&&esAdmin()&&HIST.length){const tg=e.target;if(tg&&(tg.tagName==="INPUT"||tg.tagName==="TEXTAREA"||tg.isContentEditable))return;e.preventDefault();act.deshacer()}});
 document.addEventListener("change",async e=>{
   if(e.target.id!=="pfFoto"||!e.target.files.length)return;
   try{S.fotoNueva=await fotoChica(e.target.files[0]);$("#pfAv").innerHTML=avatar({foto:S.fotoNueva},S.auth.email,84)}catch(er){toast("No se pudo leer la foto. Prueba con otra.")}
@@ -2266,10 +2279,11 @@ document.addEventListener("change",async e=>{
         const p=clone(periodo(cid,mm));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();
         if(key==="_act"){p.ajustes._act=!!val;const s2=await API.setPeriodo(p);S.periodos[pkey(cid,mm)]=s2||p;continue}
         marcaCap(p.ajustes);marcaManual(p.ajustes,key==="iva_favor_ant"?"":reg,key);
+        if(lista.length===1&&typeof val==="number"){const pv=key==="iva_favor_ant"?num(p.ajustes.iva_favor_ant):num((p.ajustes[reg]||{})[key]);if(pv!==val)guardarHist(cid,mm,key==="iva_favor_ant"?"":reg,key,pv)}
         if(key==="iva_favor_ant")p.ajustes.iva_favor_ant=val;else{p.ajustes[reg]=p.ajustes[reg]||{};p.ajustes[reg][key]=val}
         const s2=await API.setPeriodo(p);S.periodos[pkey(cid,mm)]=s2||p;
       }
-      toast("Guardado");
+      if(lista.length===1&&HIST.length&&HIST[HIST.length-1].key===lista[0][2])toastDeshacer("Guardado");else toast("Guardado");
       
     }catch(er){toast(errTxt(er),5000);S.errGuardar=true}finally{S.guardando--}
     if(t.dataset.change==="mesesPF"||t.type==="checkbox"){const y=scrollY;render();scrollTo(0,y)}
@@ -2278,8 +2292,9 @@ document.addEventListener("change",async e=>{
   if(t.dataset.aj){
     const c=S.clientes[S.cid],[reg,key]=t.dataset.aj.split("|"),p=clone(periodo(c.id,S.m));p.ajustes=p.ajustes||{};p.ajustes._mod=hoyISO();marcaCap(p.ajustes);
     marcaManual(p.ajustes,reg,key);
+    const prevV=reg?num((p.ajustes[reg]||{})[key]):num(p.ajustes[key]);
     if(reg){p.ajustes[reg]=p.ajustes[reg]||{};p.ajustes[reg][key]=num(t.value)}else p.ajustes[key]=num(t.value);
-    try{const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s2||p;toast("Guardado")}catch(er){toast(errTxt(er),5000)}
+    try{const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s2||p;if(prevV!==num(t.value)){guardarHist(c.id,S.m,reg||"",key,prevV);toastDeshacer("Guardado")}}catch(er){toast(errTxt(er),5000)}
     const y=scrollY;render();scrollTo(0,y);return;
   }
   if(t.id==="fileIn"&&t.files.length){$("#sheet").hidden=true;await importar([...t.files])}
