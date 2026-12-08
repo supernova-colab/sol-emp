@@ -689,6 +689,22 @@ function leerMovs(rows,tipoDef){
     out.push({tipo,fecha:fechaDe(g("fecha")),concepto:String(g("concepto")??"").trim()||(tipo==="ingreso"?"Ingreso":"Gasto"),rfc:String(g("rfc")??"").trim().toUpperCase(),
       subtotal:Math.round(sub*100)/100,iva:Math.round(iva*100)/100,tasa,estatus,pagada,iva_ret:numX(g("iva_ret")),isr_ret:numX(g("isr_ret")),nota:String(g("nota")??"").trim()||null})}
   return{filas:out,omit,cols:Object.keys(map)}}
+/* Respaldo completo: toda la información del despacho en un solo Excel (empresas, facturas y precierres) */
+function respaldoCompleto(){
+  const cs=Object.values(S.clientes).sort((a,b)=>String(a.grupo||"").localeCompare(String(b.grupo||""))||a.nombre.localeCompare(b.nombre));
+  const titulo=(H,t,n)=>{H.set(0,0,t,"banner");for(let k=1;k<n;k++)H.set(0,k,"","banner");H.merge(0,0,0,n-1);H.h[0]=30;H.set(1,0,"Respaldo generado el "+fechaLarga()+" · App Sol-EMP","nota");H.merge(1,0,1,n-1)};
+  const E=new XL.Hoja("Empresas");const ce=["GRUPO","EMPRESA","RFC","RÉGIMEN","CORREO DEL CLIENTE","COEFICIENTE","ACTIVA"];E.w=[22,34,16,30,32,13,10];titulo(E,"EMPRESAS",ce.length);ce.forEach((t,i)=>E.set(3,i,t,"enc"));
+  cs.forEach((c,i)=>[c.grupo||"",c.nombre,c.rfc||"",(c.regimenes||[]).map(r=>r+" "+(REGS[r]?REGS[r].n:"")).join(" / "),c.email_cliente||"",+c.coef||0,activo(c)?"Sí":"No"].forEach((v,j)=>E.set(4+i,j,v,j===5?"coef":"celda")));
+  const F=new XL.Hoja("Facturas");const cf=["EMPRESA","AÑO","MES","FECHA","TIPO","RÉGIMEN","CONCEPTO","RFC","IMPORTE SIN IVA","IVA","IVA RETENIDO","ISR RETENIDO","ESTATUS","CAPTURÓ","NOTA"];F.w=[30,8,12,12,10,10,34,16,16,14,14,14,10,11,28];titulo(F,"FACTURAS (INGRESOS Y GASTOS)",cf.length);cf.forEach((t,i)=>F.set(3,i,t,"enc"));
+  const ms=Object.values(S.movs).filter(m=>S.clientes[m.cliente_id]).sort((a,b)=>S.clientes[a.cliente_id].nombre.localeCompare(S.clientes[b.cliente_id].nombre)||a.anio-b.anio||a.mes-b.mes||String(a.fecha).localeCompare(String(b.fecha)));
+  ms.forEach((m,i)=>[S.clientes[m.cliente_id].nombre,m.anio,MESES[m.mes-1],(m.fecha?String(m.fecha).split("-").reverse().join("/"):""),m.tipo==="ingreso"?"Ingreso":"Gasto",m.regimen||"",m.concepto||"",m.rfc||"",+m.subtotal||0,+m.iva||0,+m.iva_ret||0,+m.isr_ret||0,m.estatus||"",m.capturado_por==="cliente"?"Cliente":"Despacho",m.nota||""].forEach((v,j)=>F.set(4+i,j,v,j>=8&&j<=11?"dinero":"celda")));
+  if(!ms.length)F.set(4,0,"Sin facturas capturadas","celda");
+  const P=new XL.Hoja("Precierres");const cp=["EMPRESA","MES","ESTADO","ESTATUS","RÉGIMEN","ING. MESES ANT.","DEDUC. MESES ANT.","PAGOS PROV. ANT.","ISR RET. ANT.","PTU","PÉRDIDAS","DEPRECIACIÓN","IVA A FAVOR ANT."];P.w=[30,12,12,14,10,17,17,16,14,14,14,14,16];titulo(P,"PRECIERRES Y ACUMULADOS",cp.length);cp.forEach((t,i)=>P.set(3,i,t,"enc"));
+  let R=4;for(const c of cs)for(let m=1;m<=12;m++){const p=S.periodos[pkey(c.id,m)];if(!p)continue;const a=p.ajustes||{};const st=estAct(c,m);
+    for(const reg of (c.regimenes||[])){const x=a[reg]||{};[c.nombre,MESES[m-1],p.estado||"",st==="ok"?"Actualizado":st==="cap"?"En captura":"Pendiente",reg,num(x.ing_ant),num(x.gas_ant),num(x.pagos_ant),num(x.isr_ret_ant),num(x.ptu),num(x.perdidas),num(x.depreciacion),num(a.iva_favor_ant)].forEach((v,j)=>P.set(R,j,v,j>=5?"dinero":"celda"));R++}}
+  descargar(("RESPALDO-SOL-EMP-"+hoyISO()).toUpperCase()+".xlsx",XL.libro([E,F,P]));
+  toast("Respaldo descargado: empresas, "+ms.length+" facturas y precierres",4000);
+}
 function plantillaMovs(){
   const H=new XL.Hoja("Mis facturas");H.w=[12,13,34,16,16,13,13,14,12,13,13,28];
   H.set(0,0,"MIS INGRESOS Y GASTOS · "+MESES[S.m-1].toUpperCase()+" "+YEAR,"banner");for(let k=1;k<12;k++)H.set(0,k,"","banner");H.merge(0,0,0,11);H.h[0]=30;
@@ -1442,7 +1458,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.86"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.87"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1930,6 +1946,7 @@ const act={
       <div class="row" style="gap:8px"><span class="chip">${esAdmin()?"Administrador":"Cliente"}</span></div>
       <button class="btn primary full" type="submit">Guardar</button>
       ${esAdmin()&&"Notification" in window?`<button type="button" class="btn full notif-btn" data-act="activarAvisos">${ic("bell")} ${Notification.permission==="granted"?"Avisos activados en este dispositivo ✓":"Activar avisos en este dispositivo"}</button>`:""}
+      ${esAdmin()?`<button type="button" class="btn full" data-act="respaldo">${ic("down")} Descargar respaldo completo (Excel)</button>`:""}
       <div class="pf-acc"><button type="button" class="btn" data-act="ayuda">? Ayuda</button><button type="button" class="btn" data-act="salir">${ic("out")} Cerrar sesión</button></div>
     </form>`)},
   quitarFoto(){S.fotoNueva=null;$("#pfAv").innerHTML=avatar({nombre:$("#pfNom").value},S.auth.email,84)},
@@ -1984,6 +2001,7 @@ const act={
       <div class="two"><button class="btn primary full" data-act="subirMovs" data-t="ingreso">Subir ingresos</button><button class="btn primary full" data-act="subirMovs" data-t="gasto">Subir gastos</button></div>
       <button class="btn ghost full" data-act="subirMovs" data-t="">Mi archivo trae los dos (columna TIPO)</button></div>`)},
   plantillaMovsBtn(){plantillaMovs()},
+  respaldo(){respaldoCompleto()},
   subirMovs(d){const c=S.clientes[S.cid];if(!c)return;
     if(!esAdmin()&&!puedeCapturar(c.id,S.m)){toast("La captura de este mes está cerrada.",4000);return}
     pedirArchivo(async file=>{
