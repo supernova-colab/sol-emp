@@ -13,9 +13,11 @@ App web del despacho **Sol-EMP Soluciones Empresariales**: precierres mensuales 
 1. Crea un proyecto en supabase.com.
 2. En **SQL Editor**, pega `supabase.sql`, cambia el correo del administrador en la última línea y presiona **Run**.
 3. En **Settings → API** copia la **Project URL** y la llave **anon public**.
-4. Pégalas en `index.html` en `SB_URL` y `SB_KEY` (cerca del inicio del script).
-5. En **Authentication → URL Configuration**, pon como Site URL: `https://supernova-colab.github.io/sol-emp/`.
+4. Pégalas en `app.js` en `SB_URL` y `SB_KEY` (al inicio del archivo).
+5. En **Authentication → URL Configuration**, pon como Site URL: `https://app.solemp.com.mx/`.
 
 Sin esos datos la app trabaja en modo demostración (datos guardados en el dispositivo).
+
+Para programadores (y para trabajar con Claude) ver `CLAUDE.md`.
 
 Hecha por Supernova.
