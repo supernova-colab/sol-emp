@@ -1442,7 +1442,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.85"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.86"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2307,6 +2307,7 @@ document.addEventListener("change",async e=>{
   if(t.form&&t.form.getAttribute("id")==="fCliente"&&(t.name==="reg"||t.name==="actividad")){syncClienteForm(true);return}
   if(t.id==="mvReg"){syncMov(true);return}
   if(t.dataset.act2||t.dataset.change==="mesesPF"){
+    if(t.dataset.act2&&t.classList.contains("ycell")&&t.value.trim()!==""){const k=t.dataset.act2.split("|")[2];t.value=k==="coef"?num(t.value).toFixed(4):fmtN(num(t.value))}
     const lista=t.dataset.change==="mesesPF"?clientesOrden().filter(c=>(c.regimenes||[]).includes("612")).map(c=>[c.id,"612","meses",+t.value]):[[...t.dataset.act2.split("|"),t.type==="checkbox"?t.checked:num(t.value)]];
     const S_m=S.m;S.guardando=(S.guardando||0)+1;
     try{
