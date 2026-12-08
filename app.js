@@ -408,7 +408,14 @@ function parseCFDI(text){
   if(o.tipo==="P"){
     for(const p of doc.getElementsByTagNameNS("*","Pago")){
       const fp=(A(p,"FechaPago")||"").slice(0,10);
-      for(const d of p.getElementsByTagNameNS("*","DoctoRelacionado"))o.pagos.push({rel:(A(d,"IdDocumento")||"").toUpperCase(),fecha:fp,imp:num(A(d,"ImpPagado"))});
+      const tcp=num(A(p,"TipoCambioP"))||1;
+      for(const d of p.getElementsByTagNameNS("*","DoctoRelacionado")){
+        const eq=num(A(d,"EquivalenciaDR"))||1,k=tcp/eq;let base=0,iv=0,ivr=0,isr=0,hay=false;
+        for(const t of d.getElementsByTagNameNS("*","TrasladoDR")){hay=true;if(A(t,"ImpuestoDR")==="002"){base+=num(A(t,"BaseDR"));iv+=num(A(t,"ImporteDR"))}}
+        for(const r of d.getElementsByTagNameNS("*","RetencionDR")){hay=true;const v=num(A(r,"ImporteDR"));if(A(r,"ImpuestoDR")==="001")isr+=v;else if(A(r,"ImpuestoDR")==="002")ivr+=v}
+        o.pagos.push({rel:(A(d,"IdDocumento")||"").toUpperCase(),fecha:fp,imp:num(A(d,"ImpPagado"))*k,folio:[A(d,"Serie"),A(d,"Folio")].filter(Boolean).join("-"),
+          base:base*k,iva:iv*k,ivaRet:ivr*k,isrRet:isr*k,hay});
+      }
     }
   }
   if(o.tipo==="N"){
@@ -1153,26 +1160,30 @@ function resumenHero(c,r,p){
     <div class="rt-total"><div><span>Total ${cli&&!v.decl?"estimado":"de impuestos"}</span><b>${money(v.total)}</b>${v.ivaFavor>0.005?`<small>IVA a favor: ${money(v.ivaFavor)}</small>`:""}${cli&&!v.decl?`<small>Estimación sujeta a revisión de tu contador.</small>`:""}</div>
       </div>`;
 }
+// Abonos (complementos de pago) de una factura a crédito: puede pagarse en varias partes
+const abonosDe=x=>Object.values(S.movs).filter(y=>y.ref_id===x.id).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+const saldoDe=x=>Math.round(((+x.subtotal||0)-abonosDe(x).reduce((s2,y)=>s2+(+y.subtotal||0),0))*100)/100;
+const liquidada=x=>saldoDe(x)<=0.5;
 function pendientesCobro(c){
-  const cobradas=new Set(Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.ref_id).map(x=>x.ref_id));
-  return Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.tipo==="ingreso"&&est(x)==="I"&&!cobradas.has(x.id)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
+  return Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.tipo==="ingreso"&&est(x)==="I"&&!liquidada(x)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
 }
 // Tabla limpia de ingresos o gastos (se abre al tocar el apartado)
-const TIPO_ING={C:["ok","Cobrado durante el mes"],I:["pend","Pendiente de cobro"],MA:["ant","Cobro de periodo anterior"]};
+const TIPO_ING={C:["ok","Cobrado durante el mes"],I:["pend","Pendiente de cobro"],MA:["ant","Complemento de pago"]};
 const fechaCorta=f=>{const[,mo,d]=f.split("-");return +d+" de "+MESES[+mo-1].toLowerCase()};
 function tablaMovs(c,m,tipo){
   const ing=tipo==="ingreso",ms=movsDe(c.id,m).filter(x=>x.tipo===tipo),adm=esAdmin()&&!S.preview;
-  const cobradaEn=x=>{const r=Object.values(S.movs).find(y=>y.ref_id===x.id);return r?MESES[r.mes-1].toLowerCase():""};
+  const cobradaEn=x=>{const a=abonosDe(x);return a.length&&liquidada(x)?MESES[a[a.length-1].mes-1].toLowerCase():""};
+  const abonada=x=>{const a=abonosDe(x);return a.length&&!liquidada(x)?saldoDe(x):0};
   const neto=x=>(+x.subtotal||0)+(+x.iva||0)-(+x.iva_ret||0)-(+x.isr_ret||0);
   if(!ms.length)return`<p class="muted" style="margin:0;padding:6px 2px">No hay ${ing?"ingresos":"gastos"} en ${MESES[m-1].toLowerCase()}.</p>`;
   let tI=0,tV=0,tR=0,tN=0,fac=0,cob=0;
   const filas=ms.map(x=>{const e=est(x),ed=!S.preview&&puedeEditarMov(x),ce=ing&&e==="I"?cobradaEn(x):"",ret=(+x.iva_ret||0)+(+x.isr_ret||0);
     tI+=+x.subtotal||0;tV+=+x.iva||0;tR+=ret;tN+=neto(x);if(ing){if(e!=="MA")fac+=+x.subtotal||0;if(e!=="I")cob+=neto(x)}
-    const chip=ing?(ce?`<span class="tchip ok">Cobrada en ${ce}</span>`:`<span class="tchip ${TIPO_ING[e][0]}">${TIPO_ING[e][1]}</span>`):(x.deducible===false?`<span class="tchip pend">Sin factura</span>`:`<span class="tchip ok">Con factura pagada</span>`);
+    const ab=ing&&e==="I"?abonada(x):0,chip=ing?(ce?`<span class="tchip ok">Cobrada en ${ce}</span>`:ab?`<span class="tchip pend">Abonada · falta ${money(ab)}</span>`:`<span class="tchip ${TIPO_ING[e][0]}">${TIPO_ING[e][1]}</span>`):(x.deducible===false?`<span class="tchip pend">Sin factura</span>`:`<span class="tchip ok">Con factura pagada</span>`);
     const extra=[tasaDe(x)!=="16"?"IVA "+(tasaDe(x)==="exento"?"exento":tasaDe(x)==="0"?"0 %":"manual"):"",adm?(x.capturado_por==="cliente"?"Capturó el cliente":"Capturó el despacho"):(x.capturado_por==="admin"?"Lo agregó tu contador":"")].filter(Boolean).join(" · ");
     return`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"Sin concepto")}</b>${extra?`<span>${extra}</span>`:""}${x.nota?`<span class="nota">Nota: ${esc(x.nota)}</span>`:""}</td>
       <td class="ch">${chip}</td><td class="n im" data-l="Importe">${money(x.subtotal)}</td><td class="n iv" data-l="IVA">${money(x.iva)}</td><td class="n rt2" data-l="Retención">${ret?money(ret):"—"}</td><td class="n ne" data-l="Neto"><b>${money(neto(x))}</b></td>
-      <td class="acc">${ing&&e==="I"&&!ce&&!S.preview?`<button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">Pasar a cobrado</button>`:""}<button class="mini" data-act="mov" data-id="${esc(x.id)}">${ed?"Editar":"Ver"}</button>${ed?`<button class="mini del" data-act="borrarRapido" data-id="${esc(x.id)}">Eliminar</button>`:""}</td></tr>`}).join("");
+      <td class="acc">${ing&&e==="I"&&!ce&&!S.preview?`<button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">${ab?"Registrar otro pago":"Pasar a cobrado"}</button>`:""}<button class="mini" data-act="mov" data-id="${esc(x.id)}">${ed?"Editar":"Ver"}</button>${ed?`<button class="mini del" data-act="borrarRapido" data-id="${esc(x.id)}">Eliminar</button>`:""}</td></tr>`}).join("");
   return`<div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th>Tipo</th><th class="n">Importe</th><th class="n">IVA</th><th class="n">Retención</th><th class="n">Neto</th><th></th></tr></thead>
     <tbody>${filas}</tbody><tfoot>
     ${ing?`<tr><td colspan="6">Total facturado (contado y crédito)</td><td class="n">${money(fac)}</td><td class="e"></td></tr><tr class="big"><td colspan="6">TOTAL DE INGRESOS FISCALES DEL MES</td><td class="n">${money(cob)}</td><td class="e"></td></tr>`
@@ -1190,8 +1201,8 @@ function listaCliente(c,m){
   const edit=!S.preview&&puedeCapturar(c.id,m);
   const pend=edit&&m===defM?pendientesCobro(c).filter(x=>x.mes<m):[];
   return`${grupoMovs(c,m,"ing",edit)}${grupoMovs(c,m,"gas",edit)}
-    ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen una, toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
-      <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${money(x.subtotal)}</td><td class="n">${money(x.iva)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">Pasar a cobrado</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
+    ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen (completa o una parte), toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
+      <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${saldoDe(x)<(+x.subtotal||0)-0.5?money(saldoDe(x))+`<span class="small muted" style="display:block">falta de ${money(x.subtotal)}</span>`:money(x.subtotal)}</td><td class="n">${money(Math.round((+x.iva||0)*saldoDe(x)/((+x.subtotal||0)||1)*100)/100)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">${abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado"}</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
     <p class="note info">Para bajar el IVA es necesario meter facturas de gasto con IVA <b>pagadas</b>.</p>
     <div class="bigbtns two"><button class="tile-btn" data-act="xlsCliente"><b>Descargar Excel</b><span>Precierre del mes</span></button><button class="tile-btn" data-act="pdfCliente"><b>Descargar PDF</b><span>Para imprimir o enviar</span></button></div>`;
 }
@@ -1294,8 +1305,8 @@ function panelMovs(c,m,k){
     <div class="mv-top"><div><h3 style="margin:0">${ing?"Ingresos":"Gastos"}</h3><span class="small muted">${ms.length} ${ms.length===1?"registro":"registros"} · ${MESES[m-1]} ${YEAR}</span></div>
       ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
     ${tablaMovs(c,m,ing?"ingreso":"gasto")}</section>
-    ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen una, toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
-      <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${money(x.subtotal)}</td><td class="n">${money(x.iva)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">Pasar a cobrado</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
+    ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen (completa o una parte), toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
+      <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${saldoDe(x)<(+x.subtotal||0)-0.5?money(saldoDe(x))+`<span class="small muted" style="display:block">falta de ${money(x.subtotal)}</span>`:money(x.subtotal)}</td><td class="n">${money(Math.round((+x.iva||0)*saldoDe(x)/((+x.subtotal||0)||1)*100)/100)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">${abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado"}</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
     ${ing?"":`<p class="note info">Para bajar el IVA es necesario meter facturas de gasto con IVA <b>pagadas</b>.</p>`}`;
 }
 const tabsHTML=tabs=>`<div class="tabs${tabs.length>4?" many":""}" role="tablist" style="grid-template-columns:repeat(${tabs.length},1fr)">${tabs.map(([k,l])=>`<button role="tab" data-act="tabC" data-t="${k}" aria-selected="${S.tabC===k}">${l}</button>`).join("")}</div>`;
@@ -1458,7 +1469,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.88"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.89"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1846,12 +1857,37 @@ async function importar(files){
   for(const r of raw){if(r.err){mal++;continue}try{docs.push(parseCFDI(r.text))}catch(e){mal++}}
   docs.sort((x,y)=>x.fecha.localeCompare(y.fecha));
   const rfc=(c.rfc||"").toUpperCase(),ya=new Set(Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.uuid_cfdi).map(x=>x.uuid_cfdi));
-  const R={ok:0,rep:0,otroMes:0,otroAnio:0,cerrado:0,ajeno:0,otros:0,mal},porMes={};
+  const R={ok:0,rep:0,otroMes:0,otroAnio:0,cerrado:0,ajeno:0,otros:0,mal,comp:0,ppdGasto:0},porMes={};
   try{
     for(const d of docs){
-      if(d.tipo!=="I"&&d.tipo!=="E"){R.otros++;continue}
+      if(d.tipo!=="I"&&d.tipo!=="E"&&d.tipo!=="P"){R.otros++;continue}
       const tipo=d.emRfc===rfc?"ingreso":d.reRfc===rfc?"gasto":null;
       if(!tipo){R.ajeno++;continue}
+      if(d.tipo==="P"){ // complemento de pago: un registro por cada factura que abona
+        let i=0;
+        for(const pg of d.pagos){
+          i++;const key=d.uuid?d.uuid+"#"+i:null,mes=+pg.fecha.slice(5,7);
+          if(+pg.fecha.slice(0,4)!==YEAR){R.otroAnio++;continue}
+          if(!anio&&mes!==S.m){R.otroMes++;continue}
+          if(!puedeCapturar(c.id,mes)){R.cerrado++;continue}
+          if(key&&ya.has(key)){R.rep++;continue}
+          const o=Object.values(S.movs).find(y=>y.cliente_id===c.id&&y.uuid_cfdi===pg.rel&&y.tipo===tipo);
+          if(o&&tipo==="ingreso"&&liquidada(o)){R.rep++;continue} // ya se registró su cobro a mano
+          let sub,iv,ivr,isr,nota=null;
+          if(o){const tot=(+o.subtotal||0)+(+o.iva||0)-(+o.iva_ret||0)-(+o.isr_ret||0),k=tot?pg.imp/tot:0;
+            sub=o.subtotal*k;iv=o.iva*k;ivr=o.iva_ret*k;isr=o.isr_ret*k}
+          else if(pg.hay&&(pg.base||pg.iva)){sub=pg.base;iv=pg.iva;ivr=pg.ivaRet;isr=pg.isrRet}
+          else{sub=pg.imp/1.16;iv=pg.imp-sub;ivr=0;isr=0;nota="Importes estimados del complemento: revisa el IVA"}
+          const r2=v=>Math.round((v||0)*100)/100;
+          const m={cliente_id:c.id,anio:YEAR,mes,fecha:pg.fecha,tipo,estatus:tipo==="ingreso"?"MA":null,regimen:o&&o.regimen||(c.regimenes||[])[0],
+            concepto:"Complemento de pago · "+(tipo==="ingreso"?d.reNom:d.emNom)+(pg.folio?" · "+pg.folio:""),rfc:tipo==="ingreso"?d.reRfc:d.emRfc,
+            subtotal:r2(sub),iva:r2(iv),iva_ret:r2(ivr),isr_ret:r2(isr),deducible:true,uuid_cfdi:key,ref_id:tipo==="ingreso"&&o?o.id:null,nota,capturado_por:esAdmin()?"admin":"cliente"};
+          const saved=await API.saveMov(m,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k2=>saved[k2]=+saved[k2]);
+          S.movs[saved.id]=saved;if(key)ya.add(key);R.ok++;R.comp++;porMes[mes]=(porMes[mes]||0)+1;
+        }
+        continue;
+      }
+      if(tipo==="gasto"&&d.metodo==="PPD"){R.ppdGasto++;continue} // se deduce cuando se paga: entra con su complemento
       const mes=+d.fecha.slice(5,7);
       if(+d.fecha.slice(0,4)!==YEAR){R.otroAnio++;continue}
       if(!anio&&mes!==S.m){R.otroMes++;continue}
@@ -1870,7 +1906,8 @@ async function importar(files){
   const li=[[anio?"Facturas agregadas":"Agregadas a "+MESES[S.m-1].toLowerCase(),R.ok]];
   if(R.rep)li.push(["Ya estaban registradas",R.rep]);if(R.otroMes)li.push(["Son de otro mes (usa “Subir el año completo”)",R.otroMes]);
   if(R.otroAnio)li.push(["Son de otro año",R.otroAnio]);if(R.cerrado)li.push(["Su mes ya está declarado (no se tocaron)",R.cerrado]);
-  if(R.ajeno)li.push(["No son de este RFC",R.ajeno]);if(R.otros)li.push(["Pagos, nómina u otros (no se usan)",R.otros]);if(R.mal)li.push(["Archivos no válidos",R.mal]);
+  if(R.comp)li.push(["De ellas, complementos de pago",R.comp]);if(R.ppdGasto)li.push(["Gastos a crédito (PPD): entran cuando subas su complemento de pago",R.ppdGasto]);
+  if(R.ajeno)li.push(["No son de este RFC",R.ajeno]);if(R.otros)li.push(["Nómina u otros (no se usan)",R.otros]);if(R.mal)li.push(["Archivos no válidos",R.mal]);
   const pend=anio?MESES.map((n,i)=>i+1).filter(m=>m<S.m&&periodo(c.id,m).estado!=="declarado"&&movsDe(c.id,m).length):[];
   openSheet("Carga terminada",`<dl class="kv">${li.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>
     ${meses.length>1||anio?`<div class="stack" style="gap:6px"><b>Facturas por mes</b><div class="tags">${meses.map(m=>`<span class="chip">${MESES[m-1].slice(0,3)} · ${porMes[m]}</span>`).join("")||'<span class="small muted">Ninguna nueva</span>'}</div></div>`:""}
@@ -2210,21 +2247,18 @@ const act={
   mvRetG(d){document.querySelectorAll('[data-act="mvRetG"]').forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===d.v));$("#wRetIn").hidden=d.v!=="si";if(d.v!=="si"){$("#mvIvr").value="";$("#mvIsr").value=""}},
   async pasarCobrado(d){
     const x=S.movs[d.id],c=S.clientes[x.cliente_id];if(!x)return;
-    if(puedeEditarMov(x)&&(x.mes===defM||esAdmin()&&x.mes===S.m)){ // mismo mes: solo cambia a contado
-      const n=clone(x);n.estatus="C";const r=retDe(c,n.subtotal,"C",esAut(c)||!!(x.iva_ret||x.isr_ret));if(fiscal(c).aut){n.iva_ret=r.iva}
-      try{const s2=await API.saveMov(n,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k=>s2[k]=+s2[k]);S.movs[s2.id]=s2;toast("Pasada a cobrado")}catch(e){toast(errTxt(e),5000)}
-      render();return}
     const mes=esAdmin()?S.m:defM;
     if(!puedeCapturar(c.id,mes)){toast("La captura de "+MESES[mes-1].toLowerCase()+" está cerrada.");return}
     S.cid=c.id;S.mov={tipo:"ingreso"};S.confirm=null;
     const hoy=new Date(),dia=hoy.getMonth()+1===mes&&hoy.getFullYear()===YEAR?hoy.getDate():Math.min(15,new Date(YEAR,mes,0).getDate());
     formMov(null);
     // Prellena el complemento de pago con los datos de la factura original
-    $("#mvCon").value="Cobro: "+(x.concepto||"");$("#mvSub").value=fmtN(x.subtotal);$("#mvRfc").value=x.rfc||"";$("#mvFec").value=YEAR+"-"+pad(mes)+"-"+pad(dia);
+    $("#mvCon").value="Cobro: "+(x.concepto||"");const sal=saldoDe(x);$("#mvSub").value=fmtN(sal);$("#mvRfc").value=x.rfc||"";$("#mvFec").value=YEAR+"-"+pad(mes)+"-"+pad(dia);
     $("#fMov [name=ref_id]").value=x.id;act.mvEst({e:"MA"});
-    const t=tasaDe(x);act.mvTasa({t});if(t==="manual")$("#mvIva").value=fmtN(x.iva);
+    const t=tasaDe(x);act.mvTasa({t});if(t==="manual")$("#mvIva").value=fmtN(Math.round((+x.iva||0)*sal/((+x.subtotal||0)||1)*100)/100);
     S.retOn=fiscal(c).aut||!!(x.iva_ret||x.isr_ret);document.querySelectorAll('[data-act="mvRet"]').forEach(b=>b.setAttribute("aria-pressed",(b.dataset.v==="si")===S.retOn));
-    syncMov(true);$("#sheetTitle").textContent="Pasar a cobrado";
+    syncMov(true);$("#sheetTitle").textContent=abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado";
+    const h0=$("#mvSub").closest(".field");if(h0){const sp=document.createElement("span");sp.className="small muted";sp.textContent=abonosDe(x).length?"Falta por cobrar "+money(sal)+" de "+money(x.subtotal)+". Si te pagaron solo una parte, cambia el importe.":"Si te pagaron solo una parte, cambia el importe (sin IVA). Lo que falte se queda pendiente.";h0.appendChild(sp)}
   },
   editCliente(){S.confirm=null;formCliente(S.clientes[S.cid])},
   async borrarCliente(){
