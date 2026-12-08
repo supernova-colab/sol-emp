@@ -516,7 +516,7 @@ const FAQ=[
   ["¿Cómo entro a la app?","Con el correo que le diste al despacho. La primera vez toca “Crear mi cuenta”, confirma el enlace que llega a tu correo y después entra con tu contraseña."],
   ["Olvidé mi contraseña","En la pantalla para entrar toca “Olvidé mi contraseña” y te llega un enlace a tu correo para poner una nueva. Revisa también la carpeta de Spam."],
   ["¿Por qué no puedo agregar ingresos o gastos?","Tu contador abre la captura de cada mes. Si está cerrada, o el mes ya pasó a precierre, ya no se pueden agregar datos. Escríbenos si necesitas que la abramos."],
-  ["¿Contado, crédito o complemento de pago?","Contado: ya te pagaron. Crédito: todavía no te pagan. Complemento de pago: en este mes te pagaron una factura de otro mes."],
+  ["¿Contado, crédito o complemento de pago?","Contado: ya te pagaron (transferencia, tarjeta de crédito o débito). Crédito: todavía no te pagan. Complemento de pago: en este mes te pagaron una factura de otro mes."],
   ["¿Hasta cuándo puedo capturar?","Hasta el último día del mes. Una vez concluido el mes, ya no se puede actualizar ni agregar nada."],
   ["¿Qué es “Pasar a cobrado”?","Cuando facturaste a crédito y después te pagan, toca “Pasar a cobrado” en esa factura. Se registra el complemento de pago en el mes en que te pagaron."],
   ["¿El cálculo de impuestos es el definitivo?","Es un cálculo estimado. El monto final lo revisa y confirma tu contador antes de presentar la declaración."],
@@ -1458,7 +1458,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.87"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.88"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1545,7 +1545,7 @@ function formMov(x){
     <input type="hidden" name="id" value="${esc(x.id||"")}"><input type="hidden" name="tipo" id="mvTipo" value="${x.tipo}"><input type="hidden" name="ref_id" value="${esc(x.ref_id||"")}">
     <div class="seg big" role="group" aria-label="Tipo"><button type="button" data-act="mvTipo" data-t="ingreso" aria-pressed="${ing}"${dis}>Ingreso</button><button type="button" data-act="mvTipo" data-t="gasto" aria-pressed="${!ing}"${dis}>Gasto</button></div>
     <div class="field" id="wEst"${ing?"":" hidden"}><label>¿Cómo se cobró?</label>
-      <div class="opts" role="group" aria-label="Estatus">${[["C","Contado","Ya me pagaron"],["I","Crédito","Todavía no me pagan · luego lo pasas a cobrado"],["MA","Complemento de pago","Me pagaron una factura de otro mes"]].map(([k,l,s2])=>`<button type="button" class="opt" data-act="mvEst" data-e="${k}" aria-pressed="${est(x)===k}"${dis}><b>${l}</b><span>${s2}</span></button>`).join("")}</div>
+      <div class="opts" role="group" aria-label="Estatus">${[["C","Contado","Ya me pagaron (transferencia, tarjeta de crédito o débito)"],["I","Crédito","Todavía no me pagan · luego lo pasas a cobrado"],["MA","Complemento de pago","Me pagaron una factura de otro mes"]].map(([k,l,s2])=>`<button type="button" class="opt" data-act="mvEst" data-e="${k}" aria-pressed="${est(x)===k}"${dis}><b>${l}</b><span>${s2}</span></button>`).join("")}</div>
       <input type="hidden" name="estatus" id="mvEst" value="${est(x)}"></div>
     <div class="field"><label for="mvCon">¿Qué fue? (concepto)</label><input id="mvCon" name="concepto" value="${esc(x.concepto)}" required autocomplete="off"${dis}></div>
     <div class="two"><div class="field"><label for="mvFec">Fecha</label><input id="mvFec" name="fecha" type="date" min="${YEAR}-${pad(m)}-01" max="${YEAR}-${pad(m)}-${pad(last)}" value="${esc(x.fecha)}" required${dis}></div>
@@ -1565,7 +1565,7 @@ function formMov(x){
     <div class="two" id="wRetIn"${(ing&&adm&&puedeRet)||(!ing&&x.id&&tieneRet(x))?"":" hidden"}>
       <div class="field"><label for="mvIvr" id="lIvr">${ing?"IVA retenido":"IVA que retuviste"}</label><input id="mvIvr" name="iva_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.iva_ret)}" placeholder="0.00"${dis}></div>
       <div class="field"><label for="mvIsr" id="lIsr">${ing?"ISR retenido":"ISR que retuviste"}</label><input id="mvIsr" name="isr_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.isr_ret)}" placeholder="0.00"${dis}></div></div>
-    <label class="check" id="wDed"${ing?" hidden":""}><input type="checkbox" name="deducible"${x.deducible!==false?" checked":""}${dis}> Tengo la factura y ya la pagué</label>
+    <input type="hidden" name="deducible" value="on">
     <div class="field"><label for="mvNota">${adm?"Nota del cliente":"¿Alguna duda o nota para tu contador? (opcional)"}</label><textarea id="mvNota" name="nota" rows="2" placeholder="${adm?"Sin nota":"Ej. Esta factura es de un pago parcial"}"${dis}>${esc(x.nota||"")}</textarea></div>
     ${x.id?`<p class="small muted" style="margin:0">Capturó: ${x.capturado_por==="cliente"?"el cliente":"el despacho"}</p>`:""}
     ${edit?(x.id?`<button class="btn primary full big" type="submit" name="next" value="cerrar">Guardar cambios</button>`
