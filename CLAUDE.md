@@ -10,8 +10,8 @@ En producción: https://app.solemp.com.mx · Hecha por Supernova.
   (Supabase, tablas fiscales, estado `S`, `API`, cálculo `calcISR`/`calcIVA`, leer Excel, importaciones, arrastre, vistas, Excel/PDF, eventos).
 - Botones: cada uno tiene `data-act="nombre"` y ejecuta `act.nombre()`; un solo manejador de clics.
 - `sw.js`: service worker (caché). `supabase.sql`: esquema inicial.
-- Base de datos: Supabase (Postgres + Auth). Tablas: clientes, movimientos, periodos (con `ajustes` jsonb), admins, accesos, perfiles, config.
-  RLS en todas. Funciones: es_admin, es_mi_cliente, captura_abierta, lista_cuentas, poner_acceso, eliminar_cuenta, renombrar_grupo, cerrar_meses_terminados (pg_cron 12:05 am CDMX), aviso_cuenta_nueva (trigger + pg_net).
+- Base de datos: Supabase (Postgres + Auth). Tablas: clientes, movimientos, periodos (con `ajustes` jsonb), admins, accesos, perfiles, config, respaldos (copia semanal, solo admin).
+  RLS en todas. Funciones: es_admin, es_mi_cliente, captura_abierta, lista_cuentas, poner_acceso, eliminar_cuenta, renombrar_grupo, cerrar_meses_terminados (pg_cron 12:05 am CDMX), hacer_respaldo (pg_cron domingo 2:10 am CDMX, guarda 12 semanas), aviso_cuenta_nueva (trigger + pg_net).
 
 ## Reglas al hacer cambios
 1. Todo lo que ve el usuario va en **español de México**, claro y sin tecnicismos.
