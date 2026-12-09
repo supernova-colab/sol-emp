@@ -100,6 +100,8 @@ const Local={
   async ponerAcceso(email,rol){const d=this.load_();d.accesos=d.accesos||{};d.accesos[email]={email,rol:rol==="admin"?"admin":"cliente",activo:rol!=="ninguno"};
     d.admins=d.admins.filter(x=>x!==email);if(rol==="admin")d.admins.push(email);this.save_()},
   async renombrarGrupo(email,nombre){},
+  async listRespaldos(){const d=this.load_();return[{id:1,creado:new Date().toISOString(),resumen:Object.keys(d.clientes).length+" empresas · "+Object.keys(d.movs).length+" facturas"}]},
+  async getRespaldo(id){const d=this.load_();return{id,creado:new Date().toISOString(),clientes:Object.values(d.clientes),movimientos:Object.values(d.movs),periodos:Object.values(d.periodos)}},
   async eliminarCuenta(email){const d=this.load_();if(d.accesos)delete d.accesos[email];if(d.perfiles)delete d.perfiles[email];d.admins=d.admins.filter(x=>x!==email);this.save_()},
   async load(auth){
     const d=this.load_();let cl=Object.values(d.clientes);
@@ -158,6 +160,8 @@ const Remote={
   async cuentas(){const sb=await getSb();const[u,a,ad,pf]=await Promise.all([sb.rpc("lista_cuentas"),sb.from("accesos").select("*"),sb.from("admins").select("*"),sb.from("perfiles").select("email,nombre,foto")]);
     if(u.error)throw u.error;return{usuarios:u.data||[],accesos:a.data||[],admins:ad.data||[],perfiles:pf.data||[]}},
   async ponerAcceso(email,rol){const{error}=await (await getSb()).rpc("poner_acceso",{e:email,r:rol});if(error)throw error},
+  async listRespaldos(){const{data,error}=await (await getSb()).from("respaldos").select("id,creado,resumen").order("creado",{ascending:false});if(error)throw error;return data||[]},
+  async getRespaldo(id){const{data,error}=await (await getSb()).from("respaldos").select("*").eq("id",id).single();if(error)throw error;return data},
   async renombrarGrupo(email,nombre){const{error}=await (await getSb()).rpc("renombrar_grupo",{p_email:email,p_nombre:nombre});if(error)throw error},
   async eliminarCuenta(email){const{error}=await (await getSb()).rpc("eliminar_cuenta",{e:email});if(error)throw error},
   async signIn(email,pw){const{error}=await (await getSb()).auth.signInWithPassword({email,password:pw});if(error)throw error;return this.session()},
@@ -697,7 +701,13 @@ function leerMovs(rows,tipoDef){
       subtotal:Math.round(sub*100)/100,iva:Math.round(iva*100)/100,tasa,estatus,pagada,iva_ret:numX(g("iva_ret")),isr_ret:numX(g("isr_ret")),nota:String(g("nota")??"").trim()||null})}
   return{filas:out,omit,cols:Object.keys(map)}}
 /* Respaldo completo: toda la información del despacho en un solo Excel (empresas, facturas y precierres) */
-function respaldoCompleto(){
+function respaldoCompleto(snap){
+  if(snap){ // respaldo automático: se arma el mismo Excel con los datos guardados ese día
+    const g={clientes:S.clientes,movs:S.movs,periodos:S.periodos};
+    S.clientes=Object.fromEntries((snap.clientes||[]).map(c=>[c.id,c]));
+    S.movs=Object.fromEntries((snap.movimientos||[]).map(m=>{["subtotal","iva","iva_ret","isr_ret"].forEach(k=>m[k]=+m[k]||0);return[m.id,m]}));
+    S.periodos=Object.fromEntries((snap.periodos||[]).filter(p=>+p.anio===YEAR).map(p=>[pkey(p.cliente_id,p.mes),p]));MEMO={};
+    try{return respaldoCompleto()}finally{Object.assign(S,g);MEMO={}}}
   const cs=Object.values(S.clientes).sort((a,b)=>String(a.grupo||"").localeCompare(String(b.grupo||""))||a.nombre.localeCompare(b.nombre));
   const titulo=(H,t,n)=>{H.set(0,0,t,"banner");for(let k=1;k<n;k++)H.set(0,k,"","banner");H.merge(0,0,0,n-1);H.h[0]=30;H.set(1,0,"Respaldo generado el "+fechaLarga()+" · App Sol-EMP","nota");H.merge(1,0,1,n-1)};
   const E=new XL.Hoja("Empresas");const ce=["GRUPO","EMPRESA","RFC","RÉGIMEN","CORREO DEL CLIENTE","COEFICIENTE","ACTIVA"];E.w=[22,34,16,30,32,13,10];titulo(E,"EMPRESAS",ce.length);ce.forEach((t,i)=>E.set(3,i,t,"enc"));
@@ -709,7 +719,7 @@ function respaldoCompleto(){
   const P=new XL.Hoja("Precierres");const cp=["EMPRESA","MES","ESTADO","ESTATUS","RÉGIMEN","ING. MESES ANT.","DEDUC. MESES ANT.","PAGOS PROV. ANT.","ISR RET. ANT.","PTU","PÉRDIDAS","DEPRECIACIÓN","IVA A FAVOR ANT."];P.w=[30,12,12,14,10,17,17,16,14,14,14,14,16];titulo(P,"PRECIERRES Y ACUMULADOS",cp.length);cp.forEach((t,i)=>P.set(3,i,t,"enc"));
   let R=4;for(const c of cs)for(let m=1;m<=12;m++){const p=S.periodos[pkey(c.id,m)];if(!p)continue;const a=p.ajustes||{};const st=estAct(c,m);
     for(const reg of (c.regimenes||[])){const x=a[reg]||{};[c.nombre,MESES[m-1],p.estado||"",st==="ok"?"Actualizado":st==="cap"?"En captura":"Pendiente",reg,num(x.ing_ant),num(x.gas_ant),num(x.pagos_ant),num(x.isr_ret_ant),num(x.ptu),num(x.perdidas),num(x.depreciacion),num(a.iva_favor_ant)].forEach((v,j)=>P.set(R,j,v,j>=5?"dinero":"celda"));R++}}
-  descargar(("RESPALDO-SOL-EMP-"+hoyISO()).toUpperCase()+".xlsx",XL.libro([E,F,P]));
+  descargar(("RESPALDO-SOL-EMP-"+(S._fechaResp||hoyISO())).toUpperCase()+".xlsx",XL.libro([E,F,P]));
   toast("Respaldo descargado: empresas, "+ms.length+" facturas y precierres",4000);
 }
 function plantillaMovs(){
@@ -1470,7 +1480,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.90"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.91"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1989,7 +1999,8 @@ const act={
       <div class="row" style="gap:8px"><span class="chip">${esAdmin()?"Administrador":"Cliente"}</span></div>
       <button class="btn primary full" type="submit">Guardar</button>
       ${esAdmin()&&"Notification" in window?`<button type="button" class="btn full notif-btn" data-act="activarAvisos">${ic("bell")} ${Notification.permission==="granted"?"Avisos activados en este dispositivo ✓":"Activar avisos en este dispositivo"}</button>`:""}
-      ${esAdmin()?`<button type="button" class="btn full" data-act="respaldo">${ic("down")} Descargar respaldo completo (Excel)</button>`:""}
+      ${esAdmin()?`<button type="button" class="btn full" data-act="respaldo">${ic("down")} Descargar respaldo completo (Excel)</button>
+      <button type="button" class="btn full" data-act="respaldosAuto">${ic("down")} Respaldos automáticos (cada domingo)</button>`:""}
       <div class="pf-acc"><button type="button" class="btn" data-act="ayuda">? Ayuda</button><button type="button" class="btn" data-act="salir">${ic("out")} Cerrar sesión</button></div>
     </form>`)},
   quitarFoto(){S.fotoNueva=null;$("#pfAv").innerHTML=avatar({nombre:$("#pfNom").value},S.auth.email,84)},
@@ -2045,6 +2056,14 @@ const act={
       <button class="btn ghost full" data-act="subirMovs" data-t="">Mi archivo trae los dos (columna TIPO)</button></div>`)},
   plantillaMovsBtn(){plantillaMovs()},
   respaldo(){respaldoCompleto()},
+  async respaldosAuto(){
+    let L=[];try{L=await API.listRespaldos()}catch(e){toast("No se pudieron cargar los respaldos. Revisa tu conexión.");return}
+    const f=x=>{const t=new Date(x).toLocaleDateString("es-MX",{weekday:"long",day:"numeric",month:"long",year:"numeric"});return t.charAt(0).toUpperCase()+t.slice(1)};
+    openSheet("Respaldos automáticos",`<div class="stack"><p class="small muted">Cada domingo en la madrugada la app guarda sola una copia completa (empresas, facturas y precierres). Se guardan las últimas 12 semanas. Toca una para descargarla en Excel.</p>
+      ${L.length?L.map(r=>`<button type="button" class="btn full" style="justify-content:space-between;text-align:left" data-act="bajarRespaldo" data-id="${esc(r.id)}"><span><b>${esc(f(r.creado))}</b><span class="small muted" style="display:block">${esc(r.resumen||"")}</span></span>${ic("down")}</button>`).join(""):`<p class="small muted">Todavía no hay respaldos guardados.</p>`}</div>`)},
+  async bajarRespaldo(d){
+    toast("Preparando respaldo…",20000);
+    try{const r=await API.getRespaldo(+d.id);S._fechaResp=String(r.creado).slice(0,10);respaldoCompleto(r)}catch(e){toast("No se pudo descargar el respaldo.")}finally{S._fechaResp=null}},
   subirMovs(d){const c=S.clientes[S.cid];if(!c)return;
     if(!esAdmin()&&!puedeCapturar(c.id,S.m)){toast("La captura de este mes está cerrada.",4000);return}
     pedirArchivo(async file=>{
