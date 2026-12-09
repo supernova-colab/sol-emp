@@ -1194,7 +1194,7 @@ function grupoMovs(c,m,k,edit){
   const tot=ms.reduce((t,x)=>t+(+x.subtotal||0),0);
   return`<section class="grp${open?" open":""}">
     <div class="grp-top"><button class="grp-h" data-act="abre" data-k="${k}" aria-expanded="${!!open}"><span><b>${ing?"Ingresos":"Gastos"}</b><span class="small muted">${ms.length} ${ms.length===1?"registro":"registros"} · toca para ${open?"ocultar":"ver"} el desglose</span></span><span class="grp-t">${money(tot)}<i>${open?"▴":"▾"}</i></span></button>
-      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
+      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn add xl-up" data-act="subir" title="Subir XML o ZIP de facturas del SAT">${ic("down")} Subir XML</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
     ${open?`<div class="grp-b">${tablaMovs(c,m,ing?"ingreso":"gasto")}</div>`:""}</section>`;
 }
 function listaCliente(c,m){
@@ -1303,7 +1303,7 @@ function panelMovs(c,m,k){
   const pend=ing&&edit&&m===defM?pendientesCobro(c).filter(x=>x.mes<m):[];
   return`<section class="card stack mvcard">
     <div class="mv-top"><div><h3 style="margin:0">${ing?"Ingresos":"Gastos"}</h3><span class="small muted">${ms.length} ${ms.length===1?"registro":"registros"} · ${MESES[m-1]} ${YEAR}</span></div>
-      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
+      ${edit&&esAdmin()&&!S.preview?`<span class="add-g"><button class="btn add xl-up" data-act="importarMovs" title="Subir ingresos y gastos desde Excel">${ic("down")} Subir Excel</button><button class="btn add xl-up" data-act="subir" title="Subir XML o ZIP de facturas del SAT">${ic("down")} Subir XML</button><button class="btn primary add" data-act="nuevoMov" data-t="${ing?"ingreso":"gasto"}">+ Agregar ${ing?"ingreso":"gasto"}</button></span>`:""}</div>
     ${tablaMovs(c,m,ing?"ingreso":"gasto")}</section>
     ${pend.length?`<section class="card stack"><b>Facturas a crédito pendientes de cobro</b><span class="small muted">Cuando te paguen (completa o una parte), toca “Pasar a cobrado” y se registra el cobro en ${MESES[m-1].toLowerCase()}.</span>
       <div class="grid-wrap"><table class="mv"><thead><tr><th>Fecha</th><th>Concepto</th><th class="n">Importe</th><th class="n">IVA</th><th></th></tr></thead><tbody>${pend.map(x=>`<tr><td class="nw">${fechaCorta(x.fecha)}</td><td class="cc"><b>${esc(x.concepto||"")}</b></td><td class="n">${saldoDe(x)<(+x.subtotal||0)-0.5?money(saldoDe(x))+`<span class="small muted" style="display:block">falta de ${money(x.subtotal)}</span>`:money(x.subtotal)}</td><td class="n">${money(Math.round((+x.iva||0)*saldoDe(x)/((+x.subtotal||0)||1)*100)/100)}</td><td class="acc"><button class="mini go" data-act="pasarCobrado" data-id="${esc(x.id)}">${abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado"}</button></td></tr>`).join("")}</tbody></table></div></section>`:""}
@@ -1378,6 +1378,7 @@ function viewPanelCliente(){
   ${limiteCard(c,S.m)}
   </aside><div class="emp-main">
   ${!prev&&puedeCapturar(c.id,S.m)?`<div class="quick"><button class="qk ing" data-act="nuevoMov" data-t="ingreso"><span class="qk-ic">+</span><span><b>Agregar ingreso</b><small>Una factura que emitiste</small></span></button><button class="qk gas" data-act="nuevoMov" data-t="gasto"><span class="qk-ic">+</span><span><b>Agregar gasto</b><small>Una factura que pagaste</small></span></button></div>
+  <button class="xl-cta" data-act="subir">${ic("down")}<span><b>Sube los XML de tus facturas</b><small>Los XML o el ZIP que bajas del SAT: la app acomoda ingresos, gastos y complementos de pago</small></span>${ic("arrow")}</button>
   <button class="xl-cta" data-act="importarMovs">${ic("down")}<span><b>¿Tienes tus facturas en Excel?</b><small>Súbelo y la app jala tus ingresos y gastos</small></span>${ic("arrow")}</button>`:""}
   ${tabsHTML([["ing","Ingresos"],["gas","Gastos"],["historial","Mis meses"]])}
   <section class="stack">${S.tabC==="historial"?tabHistorial(c):panelMovs(c,S.m,S.tabC)}</section>
@@ -1469,7 +1470,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.89"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.90"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -1849,14 +1850,19 @@ function pdfCliente(){
 /* ================= XML del SAT ================= */
 async function importar(files){
   const c=S.clientes[S.cid];if(!c)return;
-  if(!c.rfc){S.importAnio=false;toast(esAdmin()?"Para subir XML agrega primero el RFC del cliente (toca Editar).":"Para subir XML tu contador debe agregar tu RFC.");return}
   const anio=!!S.importAnio&&esAdmin();S.importAnio=false;
   if(!anio&&!puedeCapturar(c.id,S.m)){toast("La captura de este mes está cerrada.");return}
   toast("Leyendo archivos…",60000);
   const raw=await leerArchivos(files),docs=[];let mal=0;
   for(const r of raw){if(r.err){mal++;continue}try{docs.push(parseCFDI(r.text))}catch(e){mal++}}
   docs.sort((x,y)=>x.fecha.localeCompare(y.fecha));
-  const rfc=(c.rfc||"").toUpperCase(),ya=new Set(Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.uuid_cfdi).map(x=>x.uuid_cfdi));
+  // Si la empresa no tiene RFC, se toma el que aparece en todas las facturas (como emisor o receptor)
+  let rfc=(c.rfc||"").toUpperCase();
+  if(!rfc&&docs.length){const cnt={};for(const d of docs)for(const r of new Set([d.emRfc,d.reRfc]))if(r)cnt[r]=(cnt[r]||0)+1;
+    const tod=Object.keys(cnt).filter(r=>cnt[r]===docs.length);
+    if(tod.length===1){rfc=tod[0];if(esAdmin()){try{const c2=await API.saveCliente(Object.assign(clone(c),{rfc}));S.clientes[c.id]=Object.assign(c,c2,{rfc})}catch(e){c.rfc=rfc}}}
+    else{$("#toast").classList.remove("on");toast(esAdmin()?"No pude saber el RFC de la empresa. Agrégalo en Editar empresa y vuelve a subir los XML.":"No pude saber tu RFC. Pídele a tu contador que lo agregue y vuelve a subirlos.",7000);return}}
+  const ya=new Set(Object.values(S.movs).filter(x=>x.cliente_id===c.id&&x.uuid_cfdi).map(x=>x.uuid_cfdi));
   const R={ok:0,rep:0,otroMes:0,otroAnio:0,cerrado:0,ajeno:0,otros:0,mal,comp:0,ppdGasto:0},porMes={};
   try{
     for(const d of docs){
