@@ -275,7 +275,7 @@ function fiscal(c){
 }
 const tieneRet=x=>(+x.iva_ret||0)>0||(+x.isr_ret||0)>0;
 function retDe(c,sub,estatus,retSi){ // retenciones de una factura de ingreso
-  const f=fiscal(c);if(estatus==="I")return{iva:0,isr:0};
+  const f=fiscal(c); // en crédito queda anotada; para impuestos solo cuenta la del cobro
   const on=f.aut||retSi;
   return{iva:on&&f.retIva.aplica?Math.round(sub*f.retIva.pct)/100:0,isr:on&&f.retIsr.aplica&&!f.aut?Math.round(sub*f.retIsr.pct)/100:0};
 }
@@ -1561,7 +1561,7 @@ function formMov(x){
   const hoy=new Date(),dDef=hoy.getFullYear()===YEAR&&hoy.getMonth()+1===m?hoy.getDate():Math.min(15,new Date(YEAR,m,0).getDate());
   x=x||{tipo:tipo0,estatus:"C",fecha:YEAR+"-"+pad(m)+"-"+pad(dDef),concepto:"",rfc:"",regimen:regDe(c),subtotal:"",iva:"",iva_ret:"",isr_ret:"",deducible:true,tasa_iva:"16"};
   const last=new Date(YEAR,m,0).getDate(),dis=edit?"":" disabled",ing=x.tipo==="ingreso",adm=esAdmin();
-  const tasa=x.id?tasaDe(x):"16";S.retOn=x.id?tieneRet(x):f.aut;S.retManual=false;S.mvTasa=tasa;
+  const tasa=x.id?tasaDe(x):"16";S.retOn=x.id?tieneRet(x):f.aut;S.retManual=false;S.retRatio=null;S.mvTasa=tasa;
   const puedeRet=f.aut||f.retIva.aplica||f.retIsr.aplica;
   openSheet(x.id?(edit?"Editar":"Detalle"):(ing?"Agregar un ingreso":"Agregar un gasto"),`<form id="fMov">
     <input type="hidden" name="id" value="${esc(x.id||"")}"><input type="hidden" name="tipo" id="mvTipo" value="${x.tipo}"><input type="hidden" name="ref_id" value="${esc(x.ref_id||"")}">
@@ -1585,8 +1585,8 @@ function formMov(x){
     <div class="field" id="wRetG"${ing||esPF(regDe(c))?" hidden":""}><label>¿Le retuviste impuestos a tu proveedor?</label>
       <div class="seg" role="group" aria-label="Retención a proveedor"><button type="button" data-act="mvRetG" data-v="no" aria-pressed="${!(x.id&&tieneRet(x))}"${dis}>No</button><button type="button" data-act="mvRetG" data-v="si" aria-pressed="${!!(x.id&&tieneRet(x))}"${dis}>Sí</button></div></div>
     <div class="two" id="wRetIn"${(ing&&adm&&puedeRet)||(!ing&&x.id&&tieneRet(x))?"":" hidden"}>
-      <div class="field"><label for="mvIvr" id="lIvr">${ing?"IVA retenido":"IVA que retuviste"}</label><input id="mvIvr" name="iva_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.iva_ret)}" placeholder="0.00"${dis}></div>
-      <div class="field"><label for="mvIsr" id="lIsr">${ing?"ISR retenido":"ISR que retuviste"}</label><input id="mvIsr" name="isr_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.isr_ret)}" placeholder="0.00"${dis}></div></div>
+      <div class="field"><label for="mvIvr" id="lIvr">${ing?"IVA retenido":"IVA que retuviste"} <span class="small muted">(en positivo)</span></label><input id="mvIvr" name="iva_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.iva_ret)}" placeholder="0.00"${dis}></div>
+      <div class="field"><label for="mvIsr" id="lIsr">${ing?"ISR retenido":"ISR que retuviste"} <span class="small muted">(en positivo)</span></label><input id="mvIsr" name="isr_ret" class="money" type="text" inputmode="decimal" value="${fmtN(x.isr_ret)}" placeholder="0.00"${dis}></div></div>
     <input type="hidden" name="deducible" value="on">
     <div class="field"><label for="mvNota">${adm?"Nota del cliente":"¿Alguna duda o nota para tu contador? (opcional)"}</label><textarea id="mvNota" name="nota" rows="2" placeholder="${adm?"Sin nota":"Ej. Esta factura es de un pago parcial"}"${dis}>${esc(x.nota||"")}</textarea></div>
     ${x.id?`<p class="small muted" style="margin:0">Capturó: ${x.capturado_por==="cliente"?"el cliente":"el despacho"}</p>`:""}
@@ -1603,9 +1603,9 @@ function syncMov(recalcRet){
   const ing=$("#mvTipo").value==="ingreso",sub=num($("#mvSub").value),t=$("#mvTasa").value,iv=$("#mvIva");
   if(t!=="manual"&&!iv.disabled){const v=t==="16"?Math.round(sub*CFG.iva)/100:0;iv.value=sub?fmtN(v):""}
   if(!ing)return;
-  const r=retDe(c,sub,$("#mvEst").value,S.retOn),f=fiscal(c),h=$("#hRetT");
+  const r=S.retRatio&&S.retOn?{iva:Math.round(sub*S.retRatio.iva*100)/100,isr:Math.round(sub*S.retRatio.isr*100)/100}:retDe(c,sub,$("#mvEst").value,S.retOn),f=fiscal(c),h=$("#hRetT");
   if(recalcRet&&!S.retManual&&!$("#mvIvr").disabled){$("#mvIvr").value=r.iva?fmtN(r.iva):"";$("#mvIsr").value=r.isr?fmtN(r.isr):""}
-  if(h)h.textContent=$("#mvEst").value==="I"?"La retención se aplica cuando te paguen (al pasarla a cobrado).":(f.aut||S.retOn)?"Retención: IVA "+money(num($("#mvIvr").value))+(f.aut?"":" · ISR "+money(num($("#mvIsr").value))):"Sin retención.";
+  if(h)h.textContent=(f.aut||S.retOn)?($("#mvEst").value==="I"?"Queda anotada y se descuenta cuando te paguen · ":"")+"Retención: IVA "+money(num($("#mvIvr").value))+(f.aut?"":" · ISR "+money(num($("#mvIsr").value))):"Sin retención.";
 }
 
 /* ================= Excel (.xlsx con formato, generado aquí mismo) y PDF ================= */
@@ -2282,7 +2282,9 @@ const act={
     $("#fMov [name=ref_id]").value=x.id;act.mvEst({e:"MA"});
     const t=tasaDe(x);act.mvTasa({t});if(t==="manual")$("#mvIva").value=fmtN(Math.round((+x.iva||0)*sal/((+x.subtotal||0)||1)*100)/100);
     S.retOn=fiscal(c).aut||!!(x.iva_ret||x.isr_ret);document.querySelectorAll('[data-act="mvRet"]').forEach(b=>b.setAttribute("aria-pressed",(b.dataset.v==="si")===S.retOn));
-    syncMov(true);$("#sheetTitle").textContent=abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado";
+    syncMov(true);
+    if(tieneRet(x)){const b=(+x.subtotal||0)||1;S.retRatio={iva:(+x.iva_ret||0)/b,isr:(+x.isr_ret||0)/b};syncMov(true)} // la retención va en proporción a lo que se cobra
+    $("#sheetTitle").textContent=abonosDe(x).length?"Registrar otro pago":"Pasar a cobrado";
     const h0=$("#mvSub").closest(".field");if(h0){const sp=document.createElement("span");sp.className="small muted";sp.textContent=abonosDe(x).length?"Falta por cobrar "+money(sal)+" de "+money(x.subtotal)+". Si te pagaron solo una parte, cambia el importe.":"Si te pagaron solo una parte, cambia el importe (sin IVA). Lo que falte se queda pendiente.";h0.appendChild(sp)}
   },
   editCliente(){S.confirm=null;formCliente(S.clientes[S.cid])},
@@ -2370,7 +2372,7 @@ async function fotoChica(file){
 document.addEventListener("input",e=>{
   const t=e.target;
   if(t.id==="mvSub")syncMov(true);
-  if(t.id==="mvIvr"||t.id==="mvIsr"){S.retManual=true;syncMov(false)}
+  if(t.id==="mvIvr"||t.id==="mvIsr"){if(t.value.includes("-"))t.value=t.value.replace(/-/g,"");S.retManual=true;syncMov(false)}
   if(t.id==="cMail")mailHint();
   if(t.id==="qCli"){S.q=t.value;filtrarDOM()}
   if(t.id==="adConf"){const b=$("#adBtn");if(b)b.disabled=t.value.trim().toUpperCase()!=="ADMINISTRADOR"}
@@ -2521,9 +2523,8 @@ async function manejarEnvio(e){
     if(!sub){toast("Escribe el importe sin IVA.");return}
     const mes=+d.fecha.slice(5,7),ing=d.tipo==="ingreso",estatus=ing?(d.estatus||"C"):null,tasa=d.tasa_iva||"16";
     const iva=tasa==="manual"?num(d.iva):tasa==="16"?Math.round(sub*CFG.iva)/100:0;
-    let ivr=num(d.iva_ret),isr=num(d.isr_ret);
-    if(ing&&!S.retManual){const r=retDe(c,sub,estatus,S.retOn);ivr=r.iva;isr=r.isr}
-    if(ing&&estatus==="I"){ivr=0;isr=0}
+    let ivr=Math.abs(num(d.iva_ret)),isr=Math.abs(num(d.isr_ret)); // las retenciones siempre en positivo
+    if(ing&&!S.retManual){const r=S.retRatio&&S.retOn?{iva:Math.round(sub*S.retRatio.iva*100)/100,isr:Math.round(sub*S.retRatio.isr*100)/100}:retDe(c,sub,estatus,S.retOn);ivr=r.iva;isr=r.isr}
     const m=Object.assign({},prev||{},{cliente_id:c.id,anio:YEAR,mes,fecha:d.fecha,tipo:d.tipo,regimen:d.regimen||regDe(c),concepto:d.concepto.trim(),rfc:(d.rfc||"").trim().toUpperCase(),
       estatus,subtotal:sub,iva,iva_ret:ivr,isr_ret:isr,tasa_iva:tasa,ref_id:d.ref_id||null,
       deducible:ing?true:!!d.deducible,capturado_por:prev?prev.capturado_por:(esAdmin()?"admin":"cliente"),nota:(d.nota||"").trim()||null});
