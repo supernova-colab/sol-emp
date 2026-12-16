@@ -1487,7 +1487,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.94"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.95"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2287,6 +2287,7 @@ const act={
     // Prellena el complemento de pago con los datos de la factura original
     $("#mvCon").value="Cobro: "+(x.concepto||"");const sal=saldoDe(x);$("#mvSub").value=fmtN(sal);$("#mvRfc").value=x.rfc||"";$("#mvFec").value=YEAR+"-"+pad(mes)+"-"+pad(dia);
     $("#fMov [name=ref_id]").value=x.id;act.mvEst({e:"MA"});
+    {const pm=document.querySelector("#fMov .pmbtn");if(pm){pm.hidden=true;const nt=pm.parentElement.nextElementSibling;if(nt)nt.hidden=true}}
     const t=tasaDe(x);act.mvTasa({t});if(t==="manual")$("#mvIva").value=fmtN(Math.round((+x.iva||0)*sal/((+x.subtotal||0)||1)*100)/100);
     S.retOn=fiscal(c).aut||!!(x.iva_ret||x.isr_ret);document.querySelectorAll('[data-act="mvRet"]').forEach(b=>b.setAttribute("aria-pressed",(b.dataset.v==="si")===S.retOn));
     syncMov(true);
@@ -2526,7 +2527,7 @@ async function manejarEnvio(e){
     S.vista="tablero";render();scrollTo(0,0);return;
   }
   if(fid==="fMov"){
-    const c=S.clientes[S.cid],sub=num(d.subtotal),prev=d.id?S.movs[d.id]:null,otro=e.submitter&&e.submitter.value==="otro";
+    const c=S.clientes[S.cid],sub=d.ref_id?Math.abs(num(d.subtotal)):num(d.subtotal),prev=d.id?S.movs[d.id]:null,otro=e.submitter&&e.submitter.value==="otro";
     if(!sub){toast("Escribe el importe sin IVA.");return}
     const mes=+d.fecha.slice(5,7),ing=d.tipo==="ingreso",estatus=ing?(d.estatus||"C"):null,tasa=d.tasa_iva||"16";
     const iva=tasa==="manual"?num(d.iva):tasa==="16"?Math.round(sub*CFG.iva)/100:0;
