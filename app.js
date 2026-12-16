@@ -221,6 +221,12 @@ async function cambiarAnio(y,m){
   try{await recargar()}catch(e){YEAR=yA;S.m=mA;toast(errTxt(e),5000);try{await recargar()}catch(e2){}}
   S.listo=true;MEMO={};render();
 }
+// Corrige en silencio retenciones capturadas en negativo (antes de la v1.92 se podían escribir así)
+async function corregirRetNegativas(){
+  const L=Object.values(S.movs).filter(m=>m.iva_ret<0||m.isr_ret<0);
+  for(const m of L){try{const x=Object.assign({},m,{iva_ret:Math.abs(m.iva_ret),isr_ret:Math.abs(m.isr_ret)});const sv=await API.saveMov(x,S.auth);S.movs[m.id].iva_ret=+sv.iva_ret;S.movs[m.id].isr_ret=+sv.isr_ret}catch(e){}}
+  if(L.length){MEMO={};render()}
+}
 async function recargar(){
   if(!S.auth)return;
   const r=await API.load(S.auth);
@@ -228,6 +234,7 @@ async function recargar(){
   S.periodos={};r.periodos.forEach(p=>S.periodos[pkey(p.cliente_id,p.mes)]=p);
   S.movs={};r.movs.forEach(m=>{m.subtotal=+m.subtotal;m.iva=+m.iva;m.iva_ret=+m.iva_ret;m.isr_ret=+m.isr_ret;if(m.regimen==="624")m.regimen="601";S.movs[m.id]=m});
   Object.values(S.clientes).forEach(normCliente);
+  if(esAdmin())corregirRetNegativas();
   try{const v=await API.loadConfig();if(v)CFG=Object.assign(JSON.parse(JSON.stringify(CFG_BASE)),v)}catch(e){}
   if(!esAdmin()){const cs=clientesOrden();if(!S.cid||!S.clientes[S.cid])S.cid=cs.length?cs[0].id:null}
   else refrescarPend();
@@ -1480,7 +1487,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.92"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.93"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
