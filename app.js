@@ -223,7 +223,7 @@ async function cambiarAnio(y,m){
 }
 // Corrige en silencio retenciones capturadas en negativo (antes de la v1.92 se podían escribir así)
 async function corregirRetNegativas(){
-  const L=Object.values(S.movs).filter(m=>m.iva_ret<0||m.isr_ret<0);
+  const L=Object.values(S.movs).filter(m=>(m.iva_ret<0||m.isr_ret<0)&&m.subtotal>=0); // si el importe también es negativo no se toca: lo revisa el despacho
   for(const m of L){try{const x=Object.assign({},m,{iva_ret:Math.abs(m.iva_ret),isr_ret:Math.abs(m.isr_ret)});const sv=await API.saveMov(x,S.auth);S.movs[m.id].iva_ret=+sv.iva_ret;S.movs[m.id].isr_ret=+sv.isr_ret}catch(e){}}
   if(L.length){MEMO={};render()}
 }
@@ -1487,7 +1487,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.93"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.94"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
