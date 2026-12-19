@@ -999,7 +999,7 @@ const COLS_ACT=[
 const fmtN=(v,d=2)=>v||v===0&&d===4?Number(v).toLocaleString("es-MX",{minimumFractionDigits:d,maximumFractionDigits:d}):"";
 function viewActualizar(){
   const filas=[];
-  for(const c of clientesOrden())(c.regimenes||[]).forEach((r,i)=>filas.push({c,r,primero:i===0}));
+  let ze=0;for(const c of clientesOrden()){ze++;(c.regimenes||[]).forEach((r,i)=>filas.push({c,r,primero:i===0,z:ze%2}))}
   const hayPF=filas.some(f=>f.r==="612");
   const mesesPF=(()=>{const f=filas.find(f=>f.r==="612");return f?(aj(f.c.id,S.m,"612","meses")||S.m):S.m})();
   const celda=(f,k,aplica)=>{
@@ -1017,7 +1017,7 @@ function viewActualizar(){
   <button class="back" data-act="tablero"><span style="display:inline-flex;transform:rotate(180deg)">${ic("arrow")}</span>Regresar a mis clientes</button>
   <button class="back back-float" data-act="tablero" aria-hidden="true" tabindex="-1"><span style="display:inline-flex;transform:rotate(180deg)">${ic("arrow")}</span>Mis clientes</button>
   <div class="sec-t"><span class="eyebrow">Actualización de precierres</span><h2 style="font-size:1.5rem">Puntos a actualizar del mes</h2>
-    <p>Captura aquí lo que viene de meses anteriores o de la declaración anual. Lo que escribes se guarda solo. Las casillas grises no aplican para ese régimen. Al capturar, la empresa queda como <b>Actualizado</b>; también puedes marcarlo en la última columna.</p></div>
+    <p>Captura aquí lo que viene de meses anteriores o de la declaración anual. Lo que escribes se guarda solo y la empresa queda <b>En captura</b>. Cuando termines, toca <b>Guardar y marcar como actualizados</b> y todas pasan a <b>Actualizado</b>. Las casillas grises no aplican para ese régimen.</p></div>
   <p class="note info"><b>LOS PRECIERRES SE ACTUALIZAN UNA VEZ DECLARADO EL MES ANTERIOR.</b></p>
   ${barraMes(true)}
   ${filas.length?`<section class="card stack act-tools"><h3 style="margin:0;font-size:1.05rem">Cargar más rápido</h3>
@@ -1028,10 +1028,10 @@ function viewActualizar(){
     </div></section>`:""}
   ${hayPF?`<section class="card row between" style="gap:14px;flex-wrap:wrap"><div class="stack" style="gap:2px"><b>Mes para los pagos provisionales de ISR de las personas físicas</b><span class="small muted">Número de meses que se usan en la tarifa (normalmente el mismo mes).</span></div>
     <select id="mesesPF" data-change="mesesPF" aria-label="Meses de la tarifa">${MESES.map((n,i)=>`<option value="${i+1}"${i+1===mesesPF?" selected":""}>${i+1} · ${n}</option>`).join("")}</select></section>`:""}
-  ${filas.length?`<div class="grid-wrap"><table class="xl act"><thead><tr><th class="emp" rowspan="2">Empresa</th><th class="pa" colspan="${COLS_ACT.length}">Puntos a actualizar</th><th rowspan="2">Estatus</th></tr><tr>${COLS_ACT.map(([,l])=>`<th class="n">${l}</th>`).join("")}</tr></thead>
-    <tbody>${filas.map(f=>`<tr><td class="emp ${SEM[estAct(f.c,S.m)]}"><b>${esc(f.c.nombre)}</b><br><span class="small muted">${abrev(f.c,f.r)}</span></td>${COLS_ACT.map(([k,,ap])=>celda(f,k,ap.includes(f.r))).join("")}<td>${f.primero?`<label class="okchk ${actualizado(f.c,S.m)?"v":"r"}"><input type="checkbox" data-act2="${esc(f.c.id)}||_act"${actualizado(f.c,S.m)?" checked":""}${periodo(f.c.id,S.m).estado==="declarado"?" disabled":""}> ${actualizado(f.c,S.m)?"Actualizado":"Pendiente"}</label>`:""}</td></tr>`).join("")}</tbody></table></div>
+  ${filas.length?`<div class="grid-wrap act-wrap"><table class="xl act"><thead><tr><th class="emp" rowspan="2">Empresa</th><th class="pa" colspan="${COLS_ACT.length}">Puntos a actualizar</th><th rowspan="2">Estatus</th></tr><tr>${COLS_ACT.map(([,l])=>`<th class="n">${l}</th>`).join("")}</tr></thead>
+    <tbody>${filas.map(f=>`<tr class="z${f.z}"><td class="emp ${SEM[estAct(f.c,S.m)]}"><b>${esc(f.c.nombre)}</b><br><span class="small muted">${abrev(f.c,f.r)}</span></td>${COLS_ACT.map(([k,,ap])=>celda(f,k,ap.includes(f.r))).join("")}<td>${f.primero?`<label class="okchk ${actualizado(f.c,S.m)?"v":"r"}"><input type="checkbox" data-act2="${esc(f.c.id)}||_act"${actualizado(f.c,S.m)?" checked":""}${periodo(f.c.id,S.m).estado==="declarado"?" disabled":""}> ${actualizado(f.c,S.m)?"Actualizado":"Pendiente"}</label>`:""}</td></tr>`).join("")}</tbody></table></div>
     <p class="small muted" style="margin:0">Desliza la tabla hacia los lados para ver todas las columnas. Los meses ya declarados no se pueden modificar.</p>
-    <button class="btn primary full btn-save" data-act="guardarAct">${ic("check")} Guardar cambios</button>`
+    <button class="btn primary full btn-save" data-act="guardarAct" data-todas="1">${ic("check")} Guardar y marcar como actualizados</button>`
     :`<div class="card empty"><p class="muted">Primero agrega empresas.</p></div>`}`;
 }
 /* ================= Vistas del Área de trabajo ================= */
@@ -1106,7 +1106,7 @@ function listaGrupos(cs){
     return`<details class="grupo ${pend?"sem-rojo":cap?"sem-cap":"sem-ok"}"${S.abiertos[k]?" open":""} data-k="${esc(k)}" data-q="${esc(arr.map(qDe).join(" "))}"><summary>
       <span class="rgi grp" aria-hidden="true">${ic("users")}</span>
       <span class="g-txt"><b>${esc(nom)}</b><span>${arr.length} empresas${gr&&tit?" · "+esc(tit):""}${nom!==k?" · "+esc(k):""}</span>
-        <span class="g-row"><span class="pill ${pend?"rojo":"ok"} sm">${pend?pend+" pendiente"+(pend===1?"":"s"):"Todas actualizadas"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(tot)}</b></span></span></span>
+        <span class="g-row"><span class="pill ${pend?"rojo":cap?"cap":"ok"} sm">${pend?pend+" pendiente"+(pend===1?"":"s"):cap?cap+" en captura":"Todas actualizadas"}</span><span class="ccard-tot"><span>Total impuestos</span><b>${money(tot)}</b></span></span></span>
       <span class="g-chev">${ic("arrow")}</span></summary>
       <div class="g-body"><button class="grp-ed big" data-act="renGrupo" data-mail="${esc(k)}">${ic("pen")} Cambiar el nombre del grupo</button>${arr.map(c=>tarjetaEmpresa(c,0)).join("")}</div></details>`}).join("")}</div>`;
 }
@@ -1487,7 +1487,7 @@ function viewTrabajo(){
   if(esAdmin())return S.vista==="cliente"?(S.preview?viewPanelCliente():viewClienteAdmin()):S.vista==="actualizar"?viewActualizar():S.vista==="tarifas"?viewTarifas():S.vista==="usuarios"?viewUsuarios():viewTablero();
   S.cid=S.cid||null;return viewPanelCliente();
 }
-const APP_VER="1.95"; // súbela junto con el caché de sw.js en cada cambio
+const APP_VER="1.96"; // súbela junto con el caché de sw.js en cada cambio
 const quieto=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function animarEntrada(){
   if(quieto())return;const app=$("#app");app.classList.remove("enter");void app.offsetWidth;app.classList.add("enter");
@@ -2263,11 +2263,17 @@ const act={
         const n=clone(x);n.iva_ret=iv;const s3=await API.saveMov(n,S.auth);["subtotal","iva","iva_ret","isr_ret"].forEach(k=>s3[k]=+s3[k]);S.movs[x.id]=Object.assign({},n,s3)}
       toast(d.v==="si"?"Marcada como autotransporte: retiene 4 % de IVA":"Ya no es autotransporte")}catch(e){toast(errTxt(e),5000)}
     const y=scrollY;render();scrollTo(0,y)},
-  async guardarAct(){
+  async guardarAct(d){
     const a=document.activeElement;if(a&&a.dataset&&a.dataset.act2)a.blur();
     S.errGuardar=false;await new Promise(r=>setTimeout(r,80));
     for(let i=0;i<120&&(S.guardando||0)>0;i++)await new Promise(r=>setTimeout(r,100));
     if(S.errGuardar){toast("No se pudo guardar. Revisa tu internet e intenta otra vez.",5000);return}
+    if(d&&d.todas&&esAdmin()&&S.vista==="actualizar"){ // al terminar la actualización, todas las empresas del mes quedan como actualizadas
+      let n=0;toast("Marcando como actualizadas…",20000);
+      for(const c of clientesOrden()){const pr=periodo(c.id,S.m);if(pr.estado==="declarado"||(pr.ajustes||{})._act===true)continue;
+        const p=clone(pr);p.ajustes=p.ajustes||{};p.ajustes._act=true;p.ajustes._mod=hoyISO();
+        try{const s2=await API.setPeriodo(p);S.periodos[pkey(c.id,S.m)]=s2||p;n++}catch(e){toast(errTxt(e),5000);return}}
+      MEMO={};const y=scrollY;render();scrollTo(0,y);toast(n?`✓ Guardado · ${n} empresa${n>1?"s":""} marcada${n>1?"s":""} como actualizada${n>1?"s":""}`:"✓ Cambios guardados",4000);return}
     MEMO={};const y=scrollY;render();scrollTo(0,y);toast("✓ Cambios guardados",3000)},
   async tarifasBase(){CFG=clone(CFG_BASE);try{await API.saveConfig(CFG);toast("Tablas regresadas a los valores originales")}catch(e){toast("No se guardó: falta correr el SQL nuevo en Supabase.",6000)}render()},
   abre(d){S.abre[d.k]=!S.abre[d.k];const y=scrollY;render();scrollTo(0,y)},

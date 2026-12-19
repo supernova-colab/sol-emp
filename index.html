@@ -280,6 +280,17 @@ table.act td.na{background:repeating-linear-gradient(135deg,var(--line) 0 6px,tr
 table.act th.pa{text-align:center!important;letter-spacing:.08em;text-transform:uppercase;font-size:.72rem;border-bottom:1px solid var(--line)}
 table.act .emp{position:sticky;left:0;background:var(--surface);min-width:150px;white-space:normal;z-index:1;border-right:1px solid var(--line)}
 table.act th.emp{background:var(--bg)}
+/* encabezado fijo al bajar y renglones de colores por empresa */
+.act-wrap{max-height:calc(100vh - 150px);overflow:auto}
+table.act thead th{position:sticky;top:0;z-index:3;background:var(--bg)}
+table.act thead tr:nth-child(2) th{top:37px}
+table.act thead th.pa{height:37px}
+table.act thead th.emp{z-index:4}
+table.act tr.z1 td{background:#FFF8DD}
+table.act tr.z0 td{background:#E8F4F1}
+table.act tr.z1 td.emp{background:#FFF3C9}
+table.act tr.z0 td.emp{background:#DCEFEA}
+table.act tr.z1 td.na,table.act tr.z0 td.na{background-image:repeating-linear-gradient(135deg,rgba(30,43,79,.08) 0 6px,transparent 6px 12px)}
 #mesesPF{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px 12px;min-height:44px}
 .actions .full2{grid-column:1 / -1}
 .opts{display:flex;flex-direction:column;gap:8px}
@@ -939,6 +950,6 @@ table.actm tr.ivar input.ycell{background:#F6C445}
 <input type="file" id="fileIn" accept=".xml,.zip,text/xml,application/xml,application/zip" multiple hidden>
 <input type="file" id="restIn" accept=".json,application/json" hidden>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="app.js?v=95" defer></script>
+<script src="app.js?v=96" defer></script>
 </body>
 </html>
